@@ -1,0 +1,130 @@
+<script lang="ts">
+  import { EVENT_COPY } from '../lib/copy';
+  import type { Inspector } from '../lib/inspector.svelte';
+  import type { Column, Comparison } from '../lib/model';
+  import Track from './Track.svelte';
+
+  const { inspector, comparison }: { inspector: Inspector; comparison: Comparison } = $props();
+
+  const LABEL_WIDTH = 72;
+  const MIN_COLUMN_WIDTH = 24;
+
+  let available = $state(0);
+  let scroller = $state<HTMLElement>();
+  const columnWidth = $derived(
+    Math.max(MIN_COLUMN_WIDTH, (available - LABEL_WIDTH) / Math.max(1, inspector.columns.length)),
+  );
+
+  $effect(() => {
+    if (!scroller) return;
+    const start = inspector.step * columnWidth;
+    const visible = scroller.clientWidth - LABEL_WIDTH;
+    if (start < scroller.scrollLeft || start + columnWidth > scroller.scrollLeft + visible) {
+      scroller.scrollLeft = start - visible / 2;
+    }
+  });
+
+  function describe({ left, right }: Column): string {
+    const event = left ?? right;
+    return event ? EVENT_COPY[event.kind].title : '';
+  }
+</script>
+
+<div class="frame" bind:clientWidth={available}>
+  <div class="scroller" bind:this={scroller}>
+    <div
+      class="content"
+      style:width="{LABEL_WIDTH + columnWidth * inspector.columns.length}px"
+      style:--label-width="{LABEL_WIDTH}px"
+      style:--column-width="{columnWidth}px"
+    >
+      <div class="columns">
+        {#each inspector.columns as column, index (index)}
+          <button
+            type="button"
+            tabindex="-1"
+            class={{ selected: index === inspector.step }}
+            aria-label={index <= inspector.step
+              ? `Step ${index + 1}: ${describe(column)}`
+              : `Step ${index + 1}`}
+            onclick={() => {
+              inspector.seek(index);
+            }}
+          ></button>
+        {/each}
+      </div>
+      <Track
+        name="A"
+        side="left"
+        title={comparison.left.title}
+        columns={inspector.columns}
+        step={inspector.step}
+        revealed={inspector.revealed}
+        {columnWidth}
+      />
+      {#if comparison.right}
+        <Track
+          name="B"
+          side="right"
+          title={comparison.right.title}
+          columns={inspector.columns}
+          step={inspector.step}
+          revealed={inspector.revealed}
+          {columnWidth}
+        />
+      {/if}
+    </div>
+  </div>
+</div>
+<p class="clock">
+  {#if comparison.left.indexed.run.clock === 'logical'}
+    Columns are ordered steps. Times are logical and show lease and retry rules, not speed.
+  {:else}
+    Columns are ordered steps. Times are elapsed since the job was queued.
+  {/if}
+</p>
+
+<style>
+  .frame {
+    margin-top: var(--space-3);
+    border-block: 1px solid var(--ink);
+  }
+
+  .scroller {
+    overflow-x: auto;
+  }
+
+  .content {
+    position: relative;
+  }
+
+  .columns {
+    position: absolute;
+    inset: 0 0 0 var(--label-width);
+    display: flex;
+  }
+
+  .columns button {
+    width: var(--column-width);
+    min-height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .columns button:hover {
+    background: color-mix(in srgb, var(--selected) 55%, transparent);
+  }
+
+  .columns .selected,
+  .columns .selected:hover {
+    background: var(--selected);
+  }
+
+  .clock {
+    margin-top: var(--space-2);
+    color: var(--ink-muted);
+    font-size: var(--text-small);
+  }
+</style>

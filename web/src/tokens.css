@@ -1,0 +1,110 @@
+:root {
+  --canvas: #f8f7f3;
+  --surface: #fffefb;
+  --ink: #17262b;
+  --ink-muted: #55646a;
+  --line: #d6d8d1;
+  --line-strong: #758287;
+  --committed: #0a6872;
+  --committed-wash: #dcebec;
+  --ambiguous: #8a5000;
+  --ambiguous-fill: #e9a21b;
+  --ambiguous-wash: #fbefd4;
+  --wrong: #a2301c;
+  --selected: #e4e9e8;
+
+  --text-small: 0.75rem;
+  --text-body: 0.8125rem;
+  --text-strong: 1rem;
+  --text-statement: 1.375rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 20px;
+  --space-5: 32px;
+
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'DejaVu Sans Mono', monospace;
+
+  color: var(--ink);
+  background: var(--canvas);
+  font:
+    400 var(--text-body) / 1.45 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ol,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+select,
+.button {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled),
+select:hover,
+.button:hover {
+  border-color: var(--ink);
+}
+
+button:disabled {
+  color: var(--ink-muted);
+  border-color: var(--line);
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--committed);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  button,
+  select,
+  .button {
+    min-height: 44px;
+  }
+}
