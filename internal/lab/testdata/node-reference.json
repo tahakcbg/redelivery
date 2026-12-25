@@ -1,0 +1,76 @@
+[
+  {
+    "policy": "unkeyed",
+    "fault": "crash-before-ack",
+    "steps": [
+      { "phase": "queued", "attempt": 0, "total": 0 },
+      { "phase": "claim", "attempt": 1, "total": 0 },
+      { "phase": "commit", "attempt": 1, "total": 1 },
+      { "phase": "killed", "attempt": 1, "total": 1 },
+      { "phase": "expired", "attempt": 1, "total": 1 },
+      { "phase": "claim", "attempt": 2, "total": 1 },
+      { "phase": "commit", "attempt": 2, "total": 2 },
+      { "phase": "ack", "attempt": 2, "total": 2 }
+    ]
+  },
+  {
+    "policy": "keyed",
+    "fault": "crash-before-ack",
+    "steps": [
+      { "phase": "queued", "attempt": 0, "total": 0 },
+      { "phase": "claim", "attempt": 1, "total": 0 },
+      { "phase": "commit", "attempt": 1, "total": 1 },
+      { "phase": "killed", "attempt": 1, "total": 1 },
+      { "phase": "expired", "attempt": 1, "total": 1 },
+      { "phase": "claim", "attempt": 2, "total": 1 },
+      { "phase": "duplicate", "attempt": 2, "total": 1 },
+      { "phase": "ack", "attempt": 2, "total": 1 }
+    ]
+  },
+  {
+    "policy": "unkeyed",
+    "fault": "crash-before-send",
+    "steps": [
+      { "phase": "queued", "attempt": 0, "total": 0 },
+      { "phase": "claim", "attempt": 1, "total": 0 },
+      { "phase": "killed", "attempt": 1, "total": 0 },
+      { "phase": "expired", "attempt": 1, "total": 0 },
+      { "phase": "claim", "attempt": 2, "total": 0 },
+      { "phase": "commit", "attempt": 2, "total": 1 },
+      { "phase": "ack", "attempt": 2, "total": 1 }
+    ]
+  },
+  {
+    "policy": "keyed",
+    "fault": "crash-before-send",
+    "steps": [
+      { "phase": "queued", "attempt": 0, "total": 0 },
+      { "phase": "claim", "attempt": 1, "total": 0 },
+      { "phase": "killed", "attempt": 1, "total": 0 },
+      { "phase": "expired", "attempt": 1, "total": 0 },
+      { "phase": "claim", "attempt": 2, "total": 0 },
+      { "phase": "commit", "attempt": 2, "total": 1 },
+      { "phase": "ack", "attempt": 2, "total": 1 }
+    ]
+  },
+  {
+    "policy": "unkeyed",
+    "fault": "none",
+    "steps": [
+      { "phase": "queued", "attempt": 0, "total": 0 },
+      { "phase": "claim", "attempt": 1, "total": 0 },
+      { "phase": "commit", "attempt": 1, "total": 1 },
+      { "phase": "ack", "attempt": 1, "total": 1 }
+    ]
+  },
+  {
+    "policy": "keyed",
+    "fault": "none",
+    "steps": [
+      { "phase": "queued", "attempt": 0, "total": 0 },
+      { "phase": "claim", "attempt": 1, "total": 0 },
+      { "phase": "commit", "attempt": 1, "total": 1 },
+      { "phase": "ack", "attempt": 1, "total": 1 }
+    ]
+  }
+]
