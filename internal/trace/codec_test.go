@@ -103,6 +103,18 @@ func TestDecodeRejectsOversizedInput(t *testing.T) {
 	}
 }
 
+func TestEncodeRefusesTracesItCannotReadBack(t *testing.T) {
+	document, err := trace.Decode(bytes.NewReader(read(t, "valid.json")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	document.Runs[0].Summary.Entries++
+	var encoded bytes.Buffer
+	if err := trace.Encode(&encoded, document); err == nil || encoded.Len() != 0 {
+		t.Errorf("wrote %d bytes with error %v, want none and an error", encoded.Len(), err)
+	}
+}
+
 func FuzzDecode(f *testing.F) {
 	f.Add(read(f, "valid.json"))
 	f.Add([]byte(`{"format":"redelivery-trace","version":1,"runs":[]}`))

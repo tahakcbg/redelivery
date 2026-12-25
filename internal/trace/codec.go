@@ -19,6 +19,9 @@ var (
 )
 
 func Encode(w io.Writer, document Document) error {
+	if err := document.Validate(); err != nil {
+		return fmt.Errorf("refusing to write an invalid trace: %w", err)
+	}
 	encoded, err := json.Marshal(document)
 	if err != nil {
 		return fmt.Errorf("encode trace: %w", err)
