@@ -1,0 +1,69 @@
+# Benchmarks
+
+```sh
+make bench
+```
+
+The command rebuilds the executable, discards one warm-up batch, runs every workload and writes [backend.json](benchmarks/backend.json) and [inspector.json](benchmarks/inspector.json). The backend file holds every sample with its exact command.
+
+Reference machine: Apple M4 Pro, 14 logical CPUs, 24 GiB, macOS 27.3, Go 1.27.5, SQLite 3.54.1. Other applications were running. Recorded on 2026-12-26.
+
+## Backend
+
+Nine samples per row: seeds 1, 2 and 3, three repeats each, 1,000 jobs per sample. Values are minimum / median / maximum.
+
+| Workers | Fault rate | Policy | Jobs per second | Claim to ack p95 | Total queue lock wait |
+|---:|---:|---|---:|---:|---:|
+| 1 | 0 | unkeyed | 1360 / 1868 / 2126 | 0.42 / 0.48 / 0.50 ms | 10 / 13 / 14 ms |
+| 1 | 0 | keyed | 1700 / 1898 / 2066 | 0.42 / 0.47 / 0.54 ms | 10 / 12 / 13 ms |
+| 8 | 0 | unkeyed | 1588 / 1667 / 1811 | 4.15 / 8.97 / 9.38 ms | 2.92 / 3.32 / 3.54 s |
+| 8 | 0 | keyed | 1505 / 1687 / 1824 | 3.83 / 8.69 / 9.19 ms | 2.87 / 3.27 / 3.44 s |
+| 1 | 0.2 | unkeyed | 308 / 322 / 325 | 2.00 s | 29 / 30 / 32 ms |
+| 1 | 0.2 | keyed | 306 / 321 / 325 | 2.00 s | 29 / 31 / 34 ms |
+| 8 | 0.2 | unkeyed | 338 / 373 / 379 | 2.00 s | 6.56 / 6.83 / 8.76 s |
+| 8 | 0.2 | keyed | 366 / 374 / 377 | 2.00 s | 6.79 / 6.97 / 7.31 s |
+
+Lock wait is summed over all workers, so it can exceed the wall time.
+
+**More workers do not raise throughput.** Every claim and acknowledgement needs the single write lock of `queue.db`. Eight workers mostly wait for it. In a CPU profile of `BenchmarkClaimAndAcknowledge`, WAL writes took 47% of samples and `fsync` 11%. Relaxing `synchronous` would be faster and would give up the durability this lab examines, so it stays `FULL`.
+
+**With faults, the lease sets the pace.** A killed worker's job waits 2 seconds for its lease. That wait dominates both wall time and p95.
+
+### Memory and idle cost
+
+Measured once by hand, outside `make bench`:
+
+- `/usr/bin/time -l redelivery batch --jobs 6000 --workers 8 --policy unkeyed --trace FILE` reported a maximum resident set of 78.7 MB. That is the largest single process, not the sum of all workers.
+- `redelivery inspect examples/demo.json` held 15 MiB and used no measurable CPU time (`ps`, 10 ms resolution) over 20 seconds with its page open.
+
+### Correctness
+
+Each request is compared with the generated workload by ID, entry count and units.
+
+| Workload | Policy | Retries | Duplicated requests | Missing | Wrong units |
+|---|---|---:|---:|---:|---:|
+| 100 jobs, every first attempt fails, seed 1 | unkeyed | 100 | 49 | 0 | 0 |
+| 100 jobs, every first attempt fails, seed 1 | keyed | 100 | 0 | 0 | 0 |
+| 1,000 jobs, fault rate 0.2, seeds 1 / 2 / 3 | unkeyed | 210 / 235 / 192 | 108 / 123 / 112 | 0 | 0 |
+| 1,000 jobs, fault rate 0.2, seeds 1 / 2 / 3 | keyed | 210 / 235 / 192 | 0 | 0 | 0 |
+
+Counts were the same at 1 and 8 workers and in every repeat. That is an observation: a lease that expires under heavy load can add retries.
+
+## Inspector
+
+One recorded batch with 54,924 events, headless Chromium 161 at 1440 by 900, production build. Thirty warm-up selections are discarded.
+
+| Measure | Samples | p50 | p95 | Max |
+|---|---:|---:|---:|---:|
+| Scrub to a random time, until after the next paint | 300 | 20.9 ms | 22.9 ms | 29.5 ms |
+| Open the file, about 6.4 MB, from memory, until rendered | 10 | 27.2 ms | not reported | 28.6 ms |
+
+The target was a selection p95 under 100 ms. The JavaScript heap measured 35.9 MiB after garbage collection on each of 10 consecutive loads.
+
+The selection figure includes waiting for the next frame and uses input events sent from script. Headless Chromium on this machine says little about a slow laptop or a phone.
+
+## Limits
+
+- `synchronous=FULL` calls `fsync`. On macOS that does not force the drive to flush its cache, so Linux results will differ.
+- Timings include one pipe round trip per recorded step.
+- CI does not enforce speed. It checks correctness.

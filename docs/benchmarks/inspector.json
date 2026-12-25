@@ -1,0 +1,29 @@
+{
+  "recorded_at": "2026-12-25T23:47:13.811Z",
+  "command": "redelivery batch --jobs 6000 --workers 8 --policy unkeyed",
+  "browser": "Chromium 161.0.8219.4, headless",
+  "events": 54924,
+  "selection_to_next_paint_ms": {
+    "samples": 300,
+    "p50": 20.9,
+    "p95": 22.9,
+    "max": 29.5
+  },
+  "open_file_ms": {
+    "samples": 10,
+    "p50": 27.2,
+    "max": 28.6
+  },
+  "heap_after_load_mib": [
+    35.9,
+    35.9,
+    35.9,
+    35.9,
+    35.9,
+    35.9,
+    35.9,
+    35.9,
+    35.9,
+    35.9
+  ]
+}
