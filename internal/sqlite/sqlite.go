@@ -1,0 +1,66 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	driver "modernc.org/sqlite"
+	codes "modernc.org/sqlite/lib"
+)
+
+const Version = codes.SQLITE_VERSION
+
+var ErrBusy = errors.New("database is locked by another writer")
+
+func Open(ctx context.Context, path, schema string, busyTimeout time.Duration) (*sql.DB, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", path, err)
+	}
+	options := url.Values{
+		"_txlock": {"immediate"},
+		"_pragma": {
+			"busy_timeout(" + strconv.FormatInt(busyTimeout.Milliseconds(), 10) + ")",
+			"journal_mode(WAL)",
+			"synchronous(FULL)",
+			"foreign_keys(ON)",
+		},
+	}
+	source := url.URL{Scheme: "file", OmitHost: true, Path: absolute, RawQuery: options.Encode()}
+	db, err := sql.Open("sqlite", source.String())
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		return nil, errors.Join(fmt.Errorf("prepare %s: %w", path, Classify(err)), db.Close())
+	}
+	return db, nil
+}
+
+func Classify(err error) error {
+	var failure *driver.Error
+	if errors.As(err, &failure) && failure.Code()&0xff == codes.SQLITE_BUSY {
+		return fmt.Errorf("%w: %w", ErrBusy, err)
+	}
+	return err
+}
+
+func InTx(ctx context.Context, db *sql.DB, body func(*sql.Tx) error) (lockWait time.Duration, err error) {
+	started := time.Now()
+	tx, err := db.BeginTx(ctx, nil)
+	lockWait = time.Since(started)
+	if err != nil {
+		return lockWait, Classify(err)
+	}
+	if err := body(tx); err != nil {
+		return lockWait, errors.Join(Classify(err), tx.Rollback())
+	}
+	return lockWait, Classify(tx.Commit())
+}

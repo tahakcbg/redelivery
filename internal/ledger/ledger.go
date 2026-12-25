@@ -1,0 +1,114 @@
+package ledger
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/tahakcbg/redelivery/internal/sqlite"
+)
+
+const schema = `
+CREATE TABLE IF NOT EXISTS entries (
+	position INTEGER PRIMARY KEY,
+	request_id TEXT NOT NULL,
+	idempotency_key TEXT UNIQUE,
+	units INTEGER NOT NULL CHECK (units > 0)
+) STRICT;
+CREATE INDEX IF NOT EXISTS entries_by_request ON entries (request_id);`
+
+var ErrKeyConflict = errors.New("idempotency key was already used with a different payload")
+
+type Usage struct {
+	RequestID string
+	Key       string
+	Units     int64
+}
+
+type Receipt struct {
+	Recorded bool
+	Entries  int
+}
+
+type Total struct {
+	Entries int
+	Units   int64
+}
+
+type Ledger struct {
+	db *sql.DB
+}
+
+func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Ledger, error) {
+	db, err := sqlite.Open(ctx, path, schema, busyTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("ledger: %w", err)
+	}
+	return &Ledger{db: db}, nil
+}
+
+func (l *Ledger) Close() error {
+	return l.db.Close()
+}
+
+func (l *Ledger) Record(ctx context.Context, usage Usage) (Receipt, error) {
+	var receipt Receipt
+	_, err := sqlite.InTx(ctx, l.db, func(tx *sql.Tx) error {
+		key := sql.NullString{String: usage.Key, Valid: usage.Key != ""}
+		result, err := tx.ExecContext(ctx, `
+			INSERT INTO entries (request_id, idempotency_key, units) VALUES (?, ?, ?)
+			ON CONFLICT (idempotency_key) DO NOTHING`, usage.RequestID, key, usage.Units)
+		if err != nil {
+			return err
+		}
+		inserted, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		receipt.Recorded = inserted == 1
+		if !receipt.Recorded {
+			original := Usage{Key: usage.Key}
+			if err := tx.QueryRowContext(ctx, "SELECT request_id, units FROM entries WHERE idempotency_key = ?", key).
+				Scan(&original.RequestID, &original.Units); err != nil {
+				return err
+			}
+			if original != usage {
+				return ErrKeyConflict
+			}
+		}
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM entries WHERE request_id = ?", usage.RequestID).
+			Scan(&receipt.Entries)
+	})
+	if err != nil {
+		return Receipt{}, fmt.Errorf("record usage: %w", err)
+	}
+	return receipt, nil
+}
+
+func (l *Ledger) Entries(ctx context.Context, requestID string) (int, error) {
+	var entries int
+	if err := l.db.QueryRowContext(ctx, "SELECT count(*) FROM entries WHERE request_id = ?", requestID).Scan(&entries); err != nil {
+		return 0, fmt.Errorf("count entries: %w", sqlite.Classify(err))
+	}
+	return entries, nil
+}
+
+func (l *Ledger) Totals(ctx context.Context) (totals map[string]Total, err error) {
+	rows, err := l.db.QueryContext(ctx, "SELECT request_id, count(*), sum(units) FROM entries GROUP BY request_id")
+	if err != nil {
+		return nil, fmt.Errorf("read totals: %w", sqlite.Classify(err))
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	totals = make(map[string]Total)
+	for rows.Next() {
+		var requestID string
+		var total Total
+		if err := rows.Scan(&requestID, &total.Entries, &total.Units); err != nil {
+			return nil, fmt.Errorf("read totals: %w", err)
+		}
+		totals[requestID] = total
+	}
+	return totals, rows.Err()
+}
