@@ -1,0 +1,85 @@
+# Acceptance matrix
+
+Go tests run with `make race`, unit tests with `make check-web` and browser tests with `make browser`. Test files sit next to the code they cover. Browser tests are in `web/tests/inspector.spec.ts`.
+
+## Failure points
+
+| Behavior | Verified by |
+|---|---|
+| A run without faults and four failure points under two key policies, with exact event order | `TestBaselineOutcomes` |
+| Six runs match the steps in `internal/lab/testdata/node-reference.json`, recorded from an earlier Node.js version | `TestOutcomesMatchNodeReference` |
+| Both closed connections look identical to the client | `TestClosedConnectionsLookIdenticalToTheClient` |
+| The first request reached the intended checkpoint | `TestClosedConnectionReachesItsCheckpoint` |
+| A resumed worker cannot acknowledge after its lease expired | `TestOverlappingWorkerCannotAcknowledgeAfterExpiry` |
+| The HTTP client does not hide a retry | `TestDefaultTransportHidesARetryOnReusedConnections`, `TestClientClassifiesOutcomes` |
+| Logical time stops exactly at lease expiry and retry time | `TestLogicalClockAdvancesExactlyToRetry` |
+
+## Queue
+
+| Behavior | Verified by |
+|---|---|
+| A lease hides a job until it expires | `TestLeaseHidesJobUntilExpiry` |
+| Settling needs the current token and an unexpired lease | `TestSettlingRequiresCurrentUnexpiredClaim` |
+| Release delays the retry, and the last attempt dead-letters | `TestReleaseDelaysRetryAndExhaustsAttempts`, `TestReapBuriesOnlyExpiredFinalAttempts` |
+| Concurrent claims never share a job | `TestConcurrentClaimsNeverShareAJob` |
+| Pending work and claims survive reopening | `TestReopenKeepsPendingWorkAndClaims` |
+| Enqueue is atomic | `TestEnqueueIsAllOrNothing` |
+| State transitions match an independent model | `FuzzQueueMatchesModel` |
+| A blocked writer reports busy and later recovers | `TestSecondWriterReportsBusyThenRecovers` |
+| Bundled SQLite has the WAL fix, and durability settings apply | `TestBundledVersionHasWALResetFix`, `TestOpenAppliesDurabilityPragmas` |
+
+## Receiver
+
+| Behavior | Verified by |
+|---|---|
+| Simultaneous requests with one key leave one entry | `TestSimultaneousRequestsRecordOneEntry`, `TestConcurrentHandlesRecordAKeyOnce` |
+| Keys survive reopening, and a different payload conflicts | `TestKeySurvivesReopenAndRejectsDifferentPayload`, `TestReusedKeyWithDifferentPayloadConflicts` |
+| A per-attempt key or a forgotten key records twice | `TestPerAttemptKeyScopeRecordsTwice`, `TestForgottenKeyRecordsTwice` |
+| Malformed and oversized requests change nothing | `TestMalformedRequestsLeaveNoTrace` |
+
+## Batches and processes
+
+| Behavior | Verified by |
+|---|---|
+| Each request is checked by ID, count and units against the workload | `TestBatchRecordsEachRequestIndependently` |
+| Exhausted retries dead-letter, with the entry count each fault implies | `TestExhaustedRetriesAreDeadLettered` |
+| Cancellation drains workers, and the batch resumes from both files | `TestInterruptedBatchResumesFromBothStores` |
+| SIGINT, SIGTERM and SIGKILL leave no worker behind, and the batch resumes | `TestSignalsStopWorkersAndBatchResumes` |
+| A worker killed from outside is replaced | `TestBatchReplacesAnUnexpectedlyKilledWorker` |
+| Workers stop when the coordinator disappears | `TestWorkerStopsWhenCoordinatorDisappears` |
+| Broken, failing and hung workers end the run with their error | `TestBrokenWorkersFailTheScenario`, `TestCancellationStopsAHungScenarioWorker`, `TestWorkerThatCannotStartFailsTheBatch` |
+| A data directory has one user and one workload | `TestDataDirectoryIsExclusive`, `TestDataDirectoryRejectsOtherWorkloads` |
+| Limits are enforced, and a seed fixes the workload | `TestBatchLimits`, `TestSeedFixesWorkload` |
+
+## Traces and commands
+
+| Behavior | Verified by |
+|---|---|
+| Go and TypeScript reject the same malformed files | `TestDecodeRejectsSharedInvalidCases`, `trace.test.ts` |
+| Any accepted input can be written and read again | `FuzzDecode`, `TestEncodeRefusesTracesItCannotReadBack` |
+| Summaries separate missing records from duplicates | `TestSummarizeSeparatesMissingAndDuplicateRecords` |
+| `run`, `verify`, `help` and `version` work | `TestRunSavesATraceThatVerifyReproduces`, `TestEveryScenarioAndPolicyRuns`, `TestHelpAndVersion` |
+| Bad usage and unreadable files give a clear error and exit code | `TestUsageErrors`, `TestUnreadableTracesFailClearly`, `TestUnwritableTracePathFails` |
+| `demo` and `inspect` serve a trace and stop on SIGINT | every browser test, through the `serve` fixture |
+
+## Inspector
+
+| Behavior | Verified by |
+|---|---|
+| Opens on identical failures, then reveals different ledgers | *opens on two identical client failures and reveals different ledgers* |
+| Each comparison ends with the recorded counts | *every fault ends with the recorded number of entries* |
+| Future and hidden events stay hidden | *stepping hides outcomes that have not happened*, *hidden receiver steps do not leak into the page* |
+| Play, pause, step, scrub and shortcuts | *playback runs to the end and stops*, *keyboard shortcuts step, play and reveal* |
+| Timeline, log and run selector | *timeline columns, log rows and the run selector select events* |
+| Batch overview, job filters and the full event log | *a batch can be scrubbed and filtered without losing events* |
+| Empty, corrupt and unknown files, and recovery from them | *an empty inspector opens a file and explains bad ones*, *a failed open keeps the current trace* |
+| No page overflow at 360, 820, 1100 and 1920 px | *layout fits a ...* |
+| Foreign hosts and non-read methods are refused | `TestForeignHostsAndMutationsAreRefused` |
+
+## Manual checks
+
+| Check | How |
+|---|---|
+| Appearance at normal and high density | open `examples/demo.json` and a batch trace at 1440 and 390 px |
+| Release archives | `make release`, then `scripts/smoke.sh dist/redelivery-OS-ARCH.tar.gz` |
+| Speed | `make bench` |
