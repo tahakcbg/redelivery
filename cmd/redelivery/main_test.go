@@ -1,0 +1,298 @@
+package main
+
+import (
+	"bytes"
+	"database/sql"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/tahakcbg/redelivery/internal/trace"
+)
+
+const (
+	runAsProgram = "REDELIVERY_TEST_PROGRAM"
+	deadline     = 30 * time.Second
+	pollInterval = 5 * time.Millisecond
+)
+
+func TestMain(m *testing.M) {
+	if os.Getenv(runAsProgram) != "" {
+		os.Exit(run())
+	}
+	os.Exit(m.Run())
+}
+
+type program struct {
+	command        *exec.Cmd
+	stdout, stderr bytes.Buffer
+	temporary      string
+}
+
+func prepare(t *testing.T, args ...string) *program {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &program{command: exec.CommandContext(t.Context(), executable, args...), temporary: t.TempDir()}
+	p.command.Env = append(os.Environ(), runAsProgram+"=1", "GORACE=atexit_sleep_ms=0", "TMPDIR="+p.temporary)
+	p.command.Stdout = &p.stdout
+	p.command.Stderr = &p.stderr
+	return p
+}
+
+func (p *program) wait(t *testing.T) int {
+	t.Helper()
+	var exit *exec.ExitError
+	if err := p.command.Wait(); err != nil && !errors.As(err, &exit) {
+		t.Fatal(err)
+	}
+	return p.command.ProcessState.ExitCode()
+}
+
+func execute(t *testing.T, args ...string) (program *program, code int) {
+	t.Helper()
+	p := prepare(t, args...)
+	if err := p.command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return p, p.wait(t)
+}
+
+func (p *program) expectNoTemporaryFiles(t *testing.T) {
+	t.Helper()
+	left, err := os.ReadDir(p.temporary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) > 0 {
+		t.Errorf("%d temporary entries left behind, first is %s", len(left), left[0].Name())
+	}
+}
+
+func eventually(t *testing.T, what string, condition func() bool) {
+	t.Helper()
+	for limit := time.Now().Add(deadline); time.Now().Before(limit); time.Sleep(pollInterval) {
+		if condition() {
+			return
+		}
+	}
+	t.Fatalf("gave up waiting until %s", what)
+}
+
+func countRows(t *testing.T, path, query string) int {
+	t.Helper()
+	if _, err := os.Stat(path); err != nil {
+		return 0
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(1000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	queryErr := db.QueryRowContext(t.Context(), query).Scan(&rows)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if queryErr != nil {
+		return 0
+	}
+	return rows
+}
+
+func children(t *testing.T, parent int) []int {
+	t.Helper()
+	listed, err := exec.CommandContext(t.Context(), "pgrep", "-P", strconv.Itoa(parent)).Output()
+	if err != nil {
+		t.Fatalf("list workers: %v", err)
+	}
+	var found []int
+	for field := range strings.FieldsSeq(string(listed)) {
+		pid, err := strconv.Atoi(field)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found = append(found, pid)
+	}
+	return found
+}
+
+func loadTrace(t *testing.T, path string) trace.Document {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := trace.Decode(file)
+	if err := errors.Join(err, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return document
+}
+
+func TestRunSavesATraceThatVerifyReproduces(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.json")
+	recorded, code := execute(t, "run", "close-after-write", "--trace", path)
+	if code != 0 {
+		t.Fatalf("run exited %d: %s", code, recorded.stderr.String())
+	}
+	recorded.expectNoTemporaryFiles(t)
+	verified, code := execute(t, "verify", path)
+	if code != 0 {
+		t.Fatalf("verify exited %d: %s", code, verified.stderr.String())
+	}
+	if recorded.stdout.String() != verified.stdout.String() {
+		t.Errorf("run printed\n%s\nverify printed\n%s", recorded.stdout.String(), verified.stdout.String())
+	}
+	if runs := loadTrace(t, path).Runs; len(runs) != 2 || runs[0].Jobs[0].Entries != 2 || runs[1].Jobs[0].Entries != 1 {
+		t.Errorf("trace does not hold 2 unkeyed and 1 keyed entries")
+	}
+}
+
+func TestEveryScenarioAndPolicyRuns(t *testing.T) {
+	all, code := execute(t, "run", "all")
+	if code != 0 || strings.Count(all.stdout.String(), "\n") != 13 {
+		t.Errorf("exit %d, output:\n%s%s", code, all.stdout.String(), all.stderr.String())
+	}
+	one, code := execute(t, "run", "none", "--policy", "keyed")
+	if code != 0 || strings.Contains(one.stdout.String(), "unkeyed") {
+		t.Errorf("exit %d, output:\n%s", code, one.stdout.String())
+	}
+}
+
+func TestUsageErrors(t *testing.T) {
+	tests := map[string][]string{
+		"unknown command":              {"deploy"},
+		"needs one scenario":           {"run"},
+		"unknown scenario":             {"run", "meteor"},
+		"unknown policy":               {"run", "none", "--policy", "sometimes"},
+		"flag provided but not define": {"run", "none", "--target", "http://example.com"},
+		"batch takes flags only":       {"batch", "extra"},
+		"jobs must be between":         {"batch", "--jobs", "0"},
+		"fault rate must be between":   {"batch", "--fault-rate", "NaN"},
+		"at most one trace":            {"inspect", "a", "b"},
+		"port must be between":         {"inspect", "--port", "70000"},
+		"verify needs one trace":       {"verify"},
+		"demo takes no arguments":      {"demo", "extra"},
+	}
+	for message, args := range tests {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			p, code := execute(t, args...)
+			if code != 2 || !strings.Contains(p.stderr.String(), message) {
+				t.Errorf("exit %d with %q, want 2 with %q", code, p.stderr.String(), message)
+			}
+		})
+	}
+}
+
+func TestHelpAndVersion(t *testing.T) {
+	for _, args := range [][]string{{}, {"help"}, {"--help"}, {"batch", "--help"}, {"version"}} {
+		p, code := execute(t, args...)
+		if code != 0 || p.stdout.Len() == 0 || p.stderr.Len() != 0 {
+			t.Errorf("%v: exit %d, %d bytes on stdout, stderr %q", args, code, p.stdout.Len(), p.stderr.String())
+		}
+	}
+}
+
+func TestUnreadableTracesFailClearly(t *testing.T) {
+	directory := t.TempDir()
+	write := func(name, content string) string {
+		path := filepath.Join(directory, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	tests := map[string]string{
+		filepath.Join(directory, "missing.json"): "no such file",
+		write("empty.json", ""):                  "trace is empty",
+		write("corrupt.json", "{"):               "not a Redelivery trace",
+		write("future.json", `{"format":"redelivery-trace","version":9,"runs":[]}`): "unsupported trace version 9",
+	}
+	for path, message := range tests {
+		for _, command := range []string{"verify", "inspect"} {
+			p, code := execute(t, command, path)
+			if code != 1 || !strings.Contains(p.stderr.String(), message) {
+				t.Errorf("%s %s: exit %d with %q, want 1 with %q", command, filepath.Base(path), code, p.stderr.String(), message)
+			}
+		}
+	}
+}
+
+func TestUnwritableTracePathFails(t *testing.T) {
+	p, code := execute(t, "run", "none", "--trace", filepath.Join(t.TempDir(), "missing", "trace.json"))
+	if code != 1 || !strings.Contains(p.stderr.String(), "save trace") {
+		t.Errorf("exit %d with %q, want 1 with a save error", code, p.stderr.String())
+	}
+}
+
+func TestSignalsStopWorkersAndBatchResumes(t *testing.T) {
+	tests := map[string]struct {
+		signal syscall.Signal
+		code   int
+	}{
+		"interrupt": {syscall.SIGINT, 130},
+		"terminate": {syscall.SIGTERM, 130},
+		"kill":      {syscall.SIGKILL, -1},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			const jobs = 600
+			data := t.TempDir()
+			path := filepath.Join(data, "trace.json")
+			args := []string{
+				"batch", "--jobs", strconv.Itoa(jobs), "--workers", "4", "--policy", "keyed", "--lease", "1s", "--data", data, "--trace", path,
+			}
+			interrupted := prepare(t, args...)
+			if err := interrupted.command.Start(); err != nil {
+				t.Fatal(err)
+			}
+			queue := filepath.Join(data, "keyed", "queue.db")
+			eventually(t, "some jobs are done", func() bool {
+				return countRows(t, queue, "SELECT count(*) FROM jobs WHERE state = 'done'") >= 10
+			})
+			workers := children(t, interrupted.command.Process.Pid)
+			if err := interrupted.command.Process.Signal(test.signal); err != nil {
+				t.Fatal(err)
+			}
+			if code := interrupted.wait(t); code != test.code {
+				t.Errorf("exit %d with %q, want %d", code, interrupted.stderr.String(), test.code)
+			}
+			for _, pid := range workers {
+				eventually(t, "worker exits", func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) })
+			}
+			if remaining := countRows(t, queue, "SELECT count(*) FROM jobs WHERE state IN ('pending', 'leased')"); remaining == 0 {
+				t.Fatal("batch finished before the signal")
+			}
+			if test.signal != syscall.SIGKILL {
+				interrupted.expectNoTemporaryFiles(t)
+				if status := loadTrace(t, path).Runs[0].Status; status != trace.Interrupted {
+					t.Errorf("trace status = %s, want interrupted", status)
+				}
+			}
+
+			resumed, code := execute(t, args...)
+			if code != 0 {
+				t.Fatalf("resume exited %d: %s", code, resumed.stderr.String())
+			}
+			run := loadTrace(t, path).Runs[0]
+			if !run.Resumed || run.Summary.Done != jobs {
+				t.Errorf("resumed: %t with %d of %d jobs done", run.Resumed, run.Summary.Done, jobs)
+			}
+			ledger := filepath.Join(data, "keyed", "ledger.db")
+			if entries := countRows(t, ledger, "SELECT count(*) FROM entries"); entries != jobs {
+				t.Errorf("%d entries, want %d", entries, jobs)
+			}
+			if requests := countRows(t, ledger, "SELECT count(DISTINCT request_id) FROM entries"); requests != jobs {
+				t.Errorf("%d distinct requests, want %d", requests, jobs)
+			}
+		})
+	}
+}
