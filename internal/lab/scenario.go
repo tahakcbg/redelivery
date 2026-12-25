@@ -128,20 +128,20 @@ func (s *scenario) overlap(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := s.overtake(ctx, slow); err != nil {
+	held, err := s.drive(slow, trace.Responded)
+	if err != nil {
+		return errors.Join(err, slow.abandon())
+	}
+	if held == nil {
+		return errors.Join(errors.New("slow worker finished before it could be paused"), slow.wait())
+	}
+	if err := s.overtake(ctx, slow, held); err != nil {
 		return errors.Join(err, slow.abandon())
 	}
 	return slow.wait()
 }
 
-func (s *scenario) overtake(ctx context.Context, slow *process) error {
-	held, err := s.drive(slow, trace.Responded)
-	if err != nil {
-		return err
-	}
-	if held == nil {
-		return errors.New("slow worker finished before it could be paused")
-	}
+func (s *scenario) overtake(ctx context.Context, slow *process, held *worker.Report) error {
 	pause := trace.Event{Kind: trace.Paused, Job: held.Job, Attempt: held.Attempt, Worker: slow.name}
 	s.recorder.record(pause)
 	next, _, err := s.site.queue.NextAvailable(ctx)

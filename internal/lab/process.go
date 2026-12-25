@@ -105,6 +105,9 @@ func (p *process) abandon() error {
 	if waited := p.command.Wait(); !errors.As(waited, &exit) {
 		err = errors.Join(err, waited)
 	}
+	if message := p.stderr.String(); message != "" {
+		err = errors.Join(err, fmt.Errorf("%s reported: %s", p.name, message))
+	}
 	return err
 }
 
