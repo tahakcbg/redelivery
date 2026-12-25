@@ -1,6 +1,8 @@
 module github.com/tahakcbg/redelivery
 
-go 1.27.3
+go 1.27.5
+
+ignore ./web
 
 require modernc.org/sqlite v1.64.0
 
