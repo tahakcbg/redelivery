@@ -1,0 +1,187 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  alignEvents,
+  buildComparisons,
+  buildOverview,
+  eventNearest,
+  eventsThrough,
+  filterJobs,
+  lastObservable,
+  leaseSpans,
+  ledgerEntries,
+  workSpans,
+  type Comparison,
+} from './model';
+import { formatDuration, stateLedger, stateObservation } from './copy';
+import { parseTrace, type Kind, type TraceEvent } from './trace';
+
+const demo = parseTrace(
+  readFileSync(new URL('../../../examples/demo.json', import.meta.url), 'utf8'),
+);
+const comparisons = buildComparisons(demo);
+
+function comparison(id: string): Comparison {
+  const found = comparisons.find((candidate) => candidate.id === id);
+  if (!found) throw new Error(`no comparison ${id}`);
+  return found;
+}
+
+function columnsOf({ left, right }: Comparison) {
+  return alignEvents(left.indexed.run.events, right?.indexed.run.events ?? []);
+}
+
+function event(kind: Kind, attempt = 1, at_us = 0): TraceEvent {
+  return {
+    seq: 1,
+    at_us,
+    kind,
+    job: 'a',
+    attempt,
+    worker: '',
+    outcome: '',
+    detail: '',
+    entries: 0,
+    lock_wait_us: 0,
+  };
+}
+
+describe('comparisons', () => {
+  it('offers both write points and every fault from the demo', () => {
+    expect(comparisons.map(({ id }) => id)).toEqual([
+      'write-point.unkeyed',
+      'write-point.keyed',
+      'fault.none',
+      'fault.crash-before-send',
+      'fault.close-before-write',
+      'fault.close-after-write',
+      'fault.crash-before-ack',
+      'fault.overlap',
+    ]);
+  });
+
+  it('shows a single policy without a second side', () => {
+    const [only] = buildComparisons({
+      ...demo,
+      runs: demo.runs.filter(({ id }) => id === 'overlap.keyed'),
+    });
+    expect(only?.left.title).toBe('Stable key');
+    expect(only?.right).toBeNull();
+  });
+});
+
+describe('alignEvents', () => {
+  it('leaves a gap where only one receiver wrote', () => {
+    const gaps = columnsOf(comparison('write-point.unkeyed')).filter(
+      ({ left, right }) => !left || !right,
+    );
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]).toMatchObject({ left: null, right: { kind: 'recorded', attempt: 1 } });
+  });
+
+  it('puts a write and its deduplicated counterpart in one column', () => {
+    const effects = columnsOf(comparison('fault.close-after-write')).filter(
+      ({ left }) => left?.kind === 'recorded',
+    );
+    expect(effects.map(({ right }) => right?.kind)).toEqual(['recorded', 'deduplicated']);
+  });
+
+  it.each(comparisons.map((entry) => [entry.id, entry] as const))(
+    'keeps every event of %s in order',
+    (_, entry) => {
+      const columns = columnsOf(entry);
+      const last = columns.length - 1;
+      expect(eventsThrough(columns, 'left', last)).toEqual(entry.left.indexed.run.events);
+      expect(eventsThrough(columns, 'right', last)).toEqual(entry.right?.indexed.run.events);
+    },
+  );
+
+  it('handles an empty side', () => {
+    expect(alignEvents([], [event('claimed')])).toEqual([{ left: null, right: event('claimed') }]);
+    expect(alignEvents([], [])).toEqual([]);
+  });
+});
+
+describe('what each side knows', () => {
+  it('reports the same observation for both closed connections', () => {
+    const entry = comparison('write-point.unkeyed');
+    const columns = columnsOf(entry);
+    const failure = columns.findIndex(({ left }) => left?.kind === 'request_failed');
+    const left = eventsThrough(columns, 'left', failure);
+    const right = eventsThrough(columns, 'right', failure);
+    expect(stateObservation(left, right)).toBe(
+      'Both runs look the same from the worker side: connection closed before a response.',
+    );
+    expect(stateLedger(left, right)).toBe('Ledger A holds no entry. Ledger B holds 1 entry.');
+  });
+
+  it('never treats a receiver event as observable', () => {
+    expect(lastObservable([event('sent'), event('recorded')])?.kind).toBe('sent');
+    expect(lastObservable([event('received')])).toBeNull();
+  });
+
+  it('admits when a resumed trace has not seen the receiver', () => {
+    expect(ledgerEntries([event('claimed', 2)])).toBeNull();
+    expect(ledgerEntries([event('enqueued', 0)])).toBe(0);
+  });
+});
+
+describe('spans', () => {
+  it('stacks overlapping workers but not their leases', () => {
+    const columns = columnsOf(comparison('fault.overlap'));
+    expect(workSpans(columns, 'left').map(({ row }) => row)).toEqual([0, 1]);
+    expect(leaseSpans(columns, 'left').map(({ row }) => row)).toEqual([0, 0]);
+  });
+
+  it('reuses the row after a killed worker', () => {
+    const columns = columnsOf(comparison('fault.crash-before-ack'));
+    const [first, second] = workSpans(columns, 'left');
+    expect(columns[first?.to ?? -1]?.left?.kind).toBe('killed');
+    expect(second?.row).toBe(0);
+  });
+});
+
+describe('batch helpers', () => {
+  const events = [100, 200, 200, 900].map((at, index) => ({
+    ...event('sent', 1, at),
+    seq: index + 1,
+  }));
+
+  it('finds the first event at or after a time', () => {
+    expect(eventNearest(events, 0)?.seq).toBe(1);
+    expect(eventNearest(events, 150)?.seq).toBe(2);
+    expect(eventNearest(events, 5000)?.seq).toBe(4);
+    expect(eventNearest([], 1)).toBeNull();
+  });
+
+  it('counts every event once in the overview', () => {
+    const [run] = demo.runs;
+    if (!run) throw new Error('demo has no runs');
+    const overview = buildOverview({ ...run, wall_us: 900, events });
+    expect(overview.counts.worker.reduce((sum, value) => sum + value, 0)).toBe(4);
+    expect(overview.peak).toBe(2);
+  });
+
+  it('filters by ID, fault, retries and wrong entries', () => {
+    const entry = comparison('fault.close-after-write');
+    expect(filterJobs(entry, 'REQ-04', 'all')).toHaveLength(1);
+    expect(filterJobs(entry, 'other', 'all')).toHaveLength(0);
+    expect(filterJobs(entry, '', 'faulted')).toHaveLength(1);
+    expect(filterJobs(entry, '', 'wrong')).toHaveLength(1);
+    expect(filterJobs(comparison('fault.none'), '', 'retried')).toHaveLength(0);
+    expect(filterJobs(comparison('fault.none'), '', 'wrong')).toHaveLength(0);
+  });
+});
+
+describe('formatDuration', () => {
+  it.each([
+    [0, '0 s'],
+    [42, '42 µs'],
+    [1_234, '1.23 ms'],
+    [100_000, '100 ms'],
+    [2_000_000, '2 s'],
+    [2_646_363, '2.65 s'],
+  ])('formats %i', (value, text) => {
+    expect(formatDuration(value)).toBe(text);
+  });
+});
