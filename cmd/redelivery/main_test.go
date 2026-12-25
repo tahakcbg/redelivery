@@ -231,6 +231,43 @@ func TestUnwritableTracePathFails(t *testing.T) {
 	if code != 1 || !strings.Contains(p.stderr.String(), "save trace") {
 		t.Errorf("exit %d with %q, want 1 with a save error", code, p.stderr.String())
 	}
+	if !strings.Contains(p.stdout.String(), "ENTRIES") {
+		t.Error("results were lost with the trace")
+	}
+}
+
+func TestBatchReplacesAnUnexpectedlyKilledWorker(t *testing.T) {
+	const jobs = 600
+	data := t.TempDir()
+	path := filepath.Join(data, "trace.json")
+	batch := prepare(t, "batch", "--jobs", strconv.Itoa(jobs), "--fault-rate", "0", "--workers", "3",
+		"--policy", "keyed", "--lease", "1s", "--data", data, "--trace", path)
+	if err := batch.command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "some jobs are done", func() bool {
+		return countRows(t, filepath.Join(data, "keyed", "queue.db"), "SELECT count(*) FROM jobs WHERE state = 'done'") >= 10
+	})
+	if err := syscall.Kill(children(t, batch.command.Process.Pid)[0], syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if code := batch.wait(t); code != 0 {
+		t.Fatalf("exit %d: %s", code, batch.stderr.String())
+	}
+	run := loadTrace(t, path).Runs[0]
+	if run.Summary.Done != jobs || run.Summary.Entries != jobs || run.Summary.MissingJobs != 0 {
+		t.Errorf("done %d, entries %d, missing %d, want %d, %d, 0",
+			run.Summary.Done, run.Summary.Entries, run.Summary.MissingJobs, jobs, jobs)
+	}
+	replacements := 0
+	for _, event := range run.Events {
+		if event.Kind == trace.Claimed && strings.HasSuffix(event.Worker, ".2") {
+			replacements++
+		}
+	}
+	if replacements == 0 {
+		t.Error("no replacement worker claimed a job")
+	}
 }
 
 func TestSignalsStopWorkersAndBatchResumes(t *testing.T) {

@@ -303,12 +303,13 @@ func serve(ctx context.Context, port int, source inspector.Source, streams Strea
 }
 
 func publish(document trace.Document, path string, streams Streams) error {
-	if path != "" {
-		if err := saveTrace(path, document); err != nil {
-			return err
-		}
+	if err := printResults(streams.Out, document); err != nil {
+		return err
 	}
-	return printResults(streams.Out, document)
+	if path == "" {
+		return nil
+	}
+	return saveTrace(path, document)
 }
 
 func newLab() (lab.Lab, error) {
