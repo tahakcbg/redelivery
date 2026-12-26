@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,7 +33,6 @@ func TestClientClassifiesOutcomes(t *testing.T) {
 	}{
 		"recorded":     {reply(200, `{"recorded":true}`), response{accepted, true, "200", "recorded: true"}},
 		"duplicate":    {reply(200, `{"recorded":false}`), response{accepted, true, "200", "recorded: false"}},
-		"bad reply":    {reply(200, "ok"), response{unknown, true, "200", "reply is not valid JSON"}},
 		"conflict":     {reply(409, ""), response{refused, true, "409", "Conflict"}},
 		"server error": {reply(500, ""), response{unknown, true, "500", "Internal Server Error"}},
 		"redirect":     {http.RedirectHandler("/elsewhere", http.StatusTemporaryRedirect).ServeHTTP, response{unknown, true, "307", "Temporary Redirect"}},
@@ -69,6 +69,42 @@ func TestClientClassifiesOutcomes(t *testing.T) {
 			}
 			if requests.Load() != 1 {
 				t.Errorf("server saw %d requests, want 1", requests.Load())
+			}
+		})
+	}
+}
+
+func TestOnlyAValidReplyIsAccepted(t *testing.T) {
+	const unclear = "reply does not say whether it was recorded"
+	padded := func(size int) string {
+		const reply = `{"recorded":true}`
+		return reply + strings.Repeat(" ", size-len(reply))
+	}
+	tests := map[string]struct {
+		body string
+		want response
+	}{
+		"recorded":         {`{"recorded":true}`, response{accepted, true, "200", "recorded: true"}},
+		"deduplicated":     {`{"recorded":false}`, response{accepted, true, "200", "recorded: false"}},
+		"trailing newline": {"{\"recorded\":true}\n", response{accepted, true, "200", "recorded: true"}},
+		"largest reply":    {padded(maxReplyBytes), response{accepted, true, "200", "recorded: true"}},
+		"one byte more":    {padded(maxReplyBytes + 1), response{unknown, true, "200", "reply exceeds 1024 bytes"}},
+		"empty body":       {"", response{unknown, true, "200", unclear}},
+		"empty object":     {"{}", response{unknown, true, "200", unclear}},
+		"null":             {"null", response{unknown, true, "200", unclear}},
+		"null field":       {`{"recorded":null}`, response{unknown, true, "200", unclear}},
+		"other field":      {`{"stored":true}`, response{unknown, true, "200", unclear}},
+		"text":             {`{"recorded":"true"}`, response{unknown, true, "200", unclear}},
+		"number":           {`{"recorded":1}`, response{unknown, true, "200", unclear}},
+		"list":             {"[true]", response{unknown, true, "200", unclear}},
+		"cut short":        {`{"recorded":tr`, response{unknown, true, "200", unclear}},
+		"trailing content": {`{"recorded":true}{}`, response{unknown, true, "200", unclear}},
+		"not JSON":         {"ok", response{unknown, true, "200", unclear}},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := answered(http.StatusOK, []byte(test.body)); got != test.want {
+				t.Errorf("response = %+v, want %+v", got, test.want)
 			}
 		})
 	}

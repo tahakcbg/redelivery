@@ -72,7 +72,7 @@ func (c *client) post(ctx context.Context, claim queue.Claim, policy trace.Polic
 	if err != nil {
 		return failed(err)
 	}
-	content, err := io.ReadAll(io.LimitReader(reply.Body, maxReplyBytes))
+	content, err := io.ReadAll(io.LimitReader(reply.Body, maxReplyBytes+1))
 	if err := errors.Join(err, reply.Body.Close()); err != nil {
 		return failed(err)
 	}
@@ -83,13 +83,13 @@ func answered(status int, content []byte) response {
 	result := response{answered: true, outcome: strconv.Itoa(status)}
 	switch {
 	case status == http.StatusOK:
-		var reply receiver.Reply
-		if err := json.Unmarshal(content, &reply); err != nil {
-			result.detail = "reply is not valid JSON"
+		recorded, err := parseReply(content)
+		if err != nil {
+			result.detail = err.Error()
 			return result
 		}
 		result.verdict = accepted
-		result.detail = fmt.Sprintf("recorded: %t", reply.Recorded)
+		result.detail = fmt.Sprintf("recorded: %t", recorded)
 	case status >= 400 && status < 500:
 		result.verdict = refused
 		result.detail = http.StatusText(status)
@@ -97,6 +97,19 @@ func answered(status int, content []byte) response {
 		result.detail = http.StatusText(status)
 	}
 	return result
+}
+
+func parseReply(content []byte) (recorded bool, err error) {
+	if len(content) > maxReplyBytes {
+		return false, fmt.Errorf("reply exceeds %d bytes", maxReplyBytes)
+	}
+	var reply struct {
+		Recorded *bool `json:"recorded"`
+	}
+	if err := json.Unmarshal(content, &reply); err != nil || reply.Recorded == nil {
+		return false, errors.New("reply does not say whether it was recorded")
+	}
+	return *reply.Recorded, nil
 }
 
 func failed(err error) response {

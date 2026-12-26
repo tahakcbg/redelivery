@@ -37,7 +37,8 @@ export const EVENT_COPY: Record<Kind, EventCopy> = {
   released: {
     mark: 'retry',
     title: 'Retry scheduled',
-    meaning: 'The worker gave the job back. The next attempt repeats the request.',
+    meaning:
+      'Without a clear answer, the worker gave the job back. The next attempt repeats the request.',
   },
   dead: {
     mark: 'dead',
@@ -53,13 +54,14 @@ export const EVENT_COPY: Record<Kind, EventCopy> = {
   responded: {
     mark: 'response',
     title: 'Response received',
-    meaning: 'The worker knows the outcome, but the queue does not until the acknowledgement.',
+    meaning:
+      'The worker acknowledges the job only if the reply says whether the entry was recorded. The queue knows nothing yet.',
   },
   request_failed: {
     mark: 'no answer',
     title: 'No response',
     meaning:
-      'The worker cannot tell whether the receiver wrote anything before the connection closed.',
+      'The worker cannot tell whether the receiver wrote anything before the request failed.',
   },
   paused: {
     mark: 'paused',
@@ -119,11 +121,11 @@ export function describeObservation(events: TraceEvent[]): string {
     case 'sent':
       return 'a request without an answer yet';
     case 'responded':
-      return `status ${event.outcome}`;
+      return event.detail ? `status ${event.outcome}, ${event.detail}` : `status ${event.outcome}`;
     case 'request_failed':
       return event.detail;
     case 'released':
-      return 'no answer, so a retry is scheduled';
+      return 'a scheduled retry';
     case 'lease_expired':
       return 'an expired lease';
     case 'killed':
