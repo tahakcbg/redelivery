@@ -4,6 +4,7 @@ export const LIMITS = {
   jobs: 10_000,
   events: 500_000,
   text: 256,
+  jobEvents: 1_000,
   attempts: 20,
 } as const;
 
@@ -131,6 +132,8 @@ export interface TraceDocument {
 
 export class TraceError extends Error {}
 
+const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u;
+
 type Fields = Record<string, unknown>;
 
 export function parseTrace(text: string): TraceDocument {
@@ -158,7 +161,7 @@ export function parseTrace(text: string): TraceDocument {
 }
 
 function readDocument(value: Fields): TraceDocument {
-  const fields = record(value, 'trace', ['format', 'version', 'environment', 'runs']);
+  const fields = record(value, 'document', ['format', 'version', 'environment', 'runs']);
   const names = ['tool', 'go', 'sqlite', 'os', 'arch'] as const;
   const environment = record(fields['environment'], 'environment', names);
   const runs = list(fields['runs'], 'runs');
@@ -196,10 +199,16 @@ function readRun(value: unknown): Run {
   const workload = numbers(
     record(fields['workload'], 'workload', WORKLOAD_FIELDS),
     WORKLOAD_FIELDS,
+    'fault_rate',
   );
-  if (workload.max_attempts < 1 || workload.max_attempts > LIMITS.attempts) {
+  if (
+    workload.workers < 1 ||
+    workload.max_attempts < 1 ||
+    workload.max_attempts > LIMITS.attempts
+  ) {
     throw new TraceError('workload limits are out of range');
   }
+  if (workload.fault_rate > 1) throw new TraceError('fault rate is outside 0 to 1');
   const jobs = list(fields['jobs'], 'jobs');
   if (jobs.length === 0 || jobs.length > LIMITS.jobs || jobs.length !== workload.jobs) {
     throw new TraceError(`${jobs.length} jobs listed for a workload of ${workload.jobs}`);
@@ -211,11 +220,17 @@ function readRun(value: unknown): Run {
     attempts.set(job.id, job.attempts);
     return job;
   });
+  const recorded = new Map<string, number>();
   let previous = 0;
   const events = list(fields['events'], 'events').map((entry, index) => {
     const event = readEvent(entry, index + 1, attempts);
     if (event.at_us < previous) throw new TraceError(`event ${event.seq} has a time out of order`);
     previous = event.at_us;
+    const total = (recorded.get(event.job) ?? 0) + 1;
+    if (total > LIMITS.jobEvents) {
+      throw new TraceError(`job ${event.job} has more than ${LIMITS.jobEvents} events`);
+    }
+    recorded.set(event.job, total);
     return event;
   });
   if (typeof fields['resumed'] !== 'boolean') throw new TraceError('resumed is not true or false');
@@ -229,7 +244,11 @@ function readRun(value: unknown): Run {
     wall_us: count(fields['wall_us'], 'wall_us'),
     jobs: parsedJobs,
     events,
-    summary: numbers(record(fields['summary'], 'summary', SUMMARY_FIELDS), SUMMARY_FIELDS),
+    summary: numbers(
+      record(fields['summary'], 'summary', SUMMARY_FIELDS),
+      SUMMARY_FIELDS,
+      'jobs_per_second',
+    ),
   };
 }
 
@@ -321,7 +340,10 @@ function list(value: unknown, what: string): unknown[] {
 
 function string(value: unknown, what: string): string {
   if (typeof value !== 'string') throw new TraceError(`${what} is not text`);
-  if (value.length > LIMITS.text || /\p{C}/u.test(value)) {
+  if (
+    !PRINTABLE.test(value) ||
+    (value.length > LIMITS.text && Array.from(value).length > LIMITS.text)
+  ) {
     throw new TraceError(`${what} text is unreadable or too long`);
   }
   return value;
@@ -342,9 +364,14 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: st
   return match;
 }
 
-function numbers<K extends string>(fields: Fields, names: readonly K[]): Record<K, number> {
+function numbers<K extends string>(
+  fields: Fields,
+  names: readonly K[],
+  fractional: K,
+): Record<K, number> {
   const entries = names.map((name) => {
     const value = fields[name];
+    if (name !== fractional) return [name, count(value, name)];
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
       throw new TraceError(`${name} is not a positive number or zero`);
     }

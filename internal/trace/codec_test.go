@@ -16,6 +16,7 @@ type fixture struct {
 	Text   *string `json:"text"`
 	Path   []any   `json:"path"`
 	Value  any     `json:"value"`
+	Remove bool    `json:"remove"`
 	Error  string  `json:"error"`
 	GoOnly bool    `json:"go_only"`
 }
@@ -29,25 +30,27 @@ func read(t testing.TB, name string) []byte {
 	return content
 }
 
-func replace(t *testing.T, node any, path []any, value any) {
+func patch(t *testing.T, node any, change fixture) {
 	t.Helper()
-	last := len(path) - 1
-	for i, step := range path {
+	last := len(change.Path) - 1
+	for i, step := range change.Path {
 		switch container := node.(type) {
 		case map[string]any:
 			key := step.(string)
-			if i == last {
-				container[key] = value
+			if i == last && change.Remove {
+				delete(container, key)
+			} else if i == last {
+				container[key] = change.Value
 			}
 			node = container[key]
 		case []any:
 			index := int(step.(float64))
 			if i == last {
-				container[index] = value
+				container[index] = change.Value
 			}
 			node = container[index]
 		default:
-			t.Fatalf("path %v does not exist", path)
+			t.Fatalf("path %v does not exist", change.Path)
 		}
 	}
 }
@@ -67,9 +70,9 @@ func TestDecodeAcceptsRecordedTrace(t *testing.T) {
 	}
 }
 
-func TestDecodeRejectsSharedInvalidCases(t *testing.T) {
+func TestDecodeMatchesSharedCases(t *testing.T) {
 	var fixtures []fixture
-	if err := json.Unmarshal(read(t, "invalid.json"), &fixtures); err != nil {
+	if err := json.Unmarshal(read(t, "cases.json"), &fixtures); err != nil {
 		t.Fatal(err)
 	}
 	for _, fixture := range fixtures {
@@ -82,13 +85,19 @@ func TestDecodeRejectsSharedInvalidCases(t *testing.T) {
 				if err := json.Unmarshal(read(t, "valid.json"), &document); err != nil {
 					t.Fatal(err)
 				}
-				replace(t, document, fixture.Path, fixture.Value)
+				patch(t, document, fixture)
 				var err error
 				if encoded, err = json.Marshal(document); err != nil {
 					t.Fatal(err)
 				}
 			}
 			_, err := trace.Decode(bytes.NewReader(encoded))
+			if fixture.Error == "" {
+				if err != nil {
+					t.Errorf("rejected: %v", err)
+				}
+				return
+			}
 			if err == nil || !strings.Contains(err.Error(), fixture.Error) {
 				t.Errorf("error = %v, want %q", err, fixture.Error)
 			}
@@ -112,6 +121,34 @@ func TestEncodeRefusesTracesItCannotReadBack(t *testing.T) {
 	var encoded bytes.Buffer
 	if err := trace.Encode(&encoded, document); err == nil || encoded.Len() != 0 {
 		t.Errorf("wrote %d bytes with error %v, want none and an error", encoded.Len(), err)
+	}
+}
+
+func TestValidateRejectsWhatFixturesCannotExpress(t *testing.T) {
+	tests := map[string]func(*trace.Document){
+		"repeated": func(d *trace.Document) { d.Runs = append(d.Runs, d.Runs[0]) },
+		"listed twice": func(d *trace.Document) {
+			run := &d.Runs[0]
+			run.Jobs = append(run.Jobs, run.Jobs[0])
+			run.Workload.Jobs = 2
+		},
+		"more than 1000 events": func(d *trace.Document) {
+			run := &d.Runs[0]
+			for range trace.MaxJobEvents {
+				run.Events = append(run.Events, trace.Event{Seq: len(run.Events) + 1, Kind: trace.Enqueued, Job: run.Jobs[0].ID})
+			}
+		},
+		"not a list": func(d *trace.Document) { d.Runs[0].Events = nil },
+	}
+	for message, change := range tests {
+		document, err := trace.Decode(bytes.NewReader(read(t, "valid.json")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(&document)
+		if err := document.Validate(); err == nil || !strings.Contains(err.Error(), message) {
+			t.Errorf("error = %v, want %q", err, message)
+		}
 	}
 }
 

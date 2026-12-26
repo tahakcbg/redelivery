@@ -10,6 +10,7 @@ const (
 	MaxRuns       = 16
 	MaxJobs       = 10_000
 	MaxEvents     = 500_000
+	MaxJobEvents  = 1_000
 	MaxTextLength = 256
 	MaxAttempts   = 20
 	MaxInteger    = 1<<53 - 1

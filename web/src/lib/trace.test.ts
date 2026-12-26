@@ -7,19 +7,22 @@ interface Fixture {
   text?: string;
   path?: (string | number)[];
   value?: unknown;
-  error: string;
+  remove?: boolean;
+  error?: string;
   go_only?: boolean;
 }
 
 const fixtures = new URL('../../../internal/trace/testdata/', import.meta.url);
 const valid = readFileSync(new URL('valid.json', fixtures), 'utf8');
-const invalid = JSON.parse(readFileSync(new URL('invalid.json', fixtures), 'utf8')) as Fixture[];
+const cases = JSON.parse(readFileSync(new URL('cases.json', fixtures), 'utf8')) as Fixture[];
 
-function patched(path: (string | number)[], value: unknown): string {
+function patched(path: (string | number)[], value: unknown, remove = false): string {
   const document = JSON.parse(valid) as Record<string | number, unknown>;
   let node = document;
   for (const step of path.slice(0, -1)) node = node[step] as Record<string | number, unknown>;
-  node[path.at(-1) ?? ''] = value;
+  const last = path.at(-1) ?? '';
+  if (remove) Reflect.deleteProperty(node, last);
+  else node[last] = value;
   return JSON.stringify(document);
 }
 
@@ -40,10 +43,27 @@ describe('parseTrace', () => {
     ]);
   });
 
-  it.each(invalid.filter(({ go_only }) => !go_only))('rejects $name', (fixture) => {
-    const text = fixture.text ?? patched(fixture.path ?? [], fixture.value);
+  it.each(cases.filter(({ go_only }) => !go_only))('agrees with Go on $name', (fixture) => {
+    const text = fixture.text ?? patched(fixture.path ?? [], fixture.value, fixture.remove);
+    if (fixture.error === undefined) {
+      expect(parseTrace(text).runs).toHaveLength(1);
+      return;
+    }
     expect(() => parseTrace(text)).toThrow(TraceError);
     expect(() => parseTrace(text)).toThrow(fixture.error);
+  });
+
+  it('rejects a job with too many events', () => {
+    const extra = Array.from({ length: LIMITS.jobEvents + 1 }, (_, index) => ({
+      seq: index + 1,
+      at_us: 0,
+      kind: 'enqueued',
+      job: 'req-042',
+      attempt: 0,
+    }));
+    expect(() => parseTrace(patched(['runs', 0, 'events'], extra))).toThrow(
+      'job req-042 has more than 1000 events',
+    );
   });
 
   it('rejects a trace with too many runs', () => {

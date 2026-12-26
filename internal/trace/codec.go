@@ -6,17 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"unicode"
 	"unicode/utf8"
 )
 
-var (
-	ErrEmpty       = errors.New("trace is empty")
-	ErrTooLarge    = fmt.Errorf("trace exceeds %d MiB", MaxBytes>>20)
-	ErrNotTrace    = errors.New("not a Redelivery trace")
-	ErrUnsupported = errors.New("unsupported trace version")
-)
+var ErrTooLarge = fmt.Errorf("trace exceeds %d MiB", MaxBytes>>20)
 
 func Encode(w io.Writer, document Document) error {
 	if err := document.Validate(); err != nil {
@@ -44,25 +40,27 @@ func Decode(r io.Reader) (Document, error) {
 		return Document{}, ErrTooLarge
 	}
 	if len(bytes.TrimSpace(encoded)) == 0 {
-		return Document{}, ErrEmpty
+		return Document{}, errors.New("trace is empty")
 	}
 	var header struct {
 		Format  string `json:"format"`
 		Version int    `json:"version"`
 	}
 	if err := json.Unmarshal(encoded, &header); err != nil {
-		return Document{}, fmt.Errorf("%w: %w", ErrNotTrace, err)
+		return Document{}, fmt.Errorf("not a Redelivery trace: %w", err)
 	}
 	if header.Format != Format {
-		return Document{}, fmt.Errorf("%w: format is %q", ErrNotTrace, header.Format)
+		return Document{}, fmt.Errorf("not a Redelivery trace: format is %.40q", header.Format)
 	}
 	if header.Version != Version {
-		return Document{}, fmt.Errorf("%w %d: this build reads version %d", ErrUnsupported, header.Version, Version)
+		return Document{}, fmt.Errorf("unsupported trace version %d: this build reads version %d", header.Version, Version)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.DisallowUnknownFields()
-	var document Document
-	if err := decoder.Decode(&document); err != nil {
+	document := Document{}
+	layout := shape{decoder: json.NewDecoder(bytes.NewReader(encoded)), fields: make(map[reflect.Type][]field)}
+	if err := layout.check("document", reflect.TypeOf(document)); err != nil {
+		return Document{}, fmt.Errorf("invalid trace: %w", err)
+	}
+	if err := json.Unmarshal(encoded, &document); err != nil {
 		return Document{}, fmt.Errorf("invalid trace: %w", err)
 	}
 	if err := document.Validate(); err != nil {
@@ -111,6 +109,8 @@ func (r Run) validate() error {
 		return errors.New("wall time is out of range")
 	case len(r.Jobs) == 0 || len(r.Jobs) > MaxJobs || len(r.Jobs) != r.Workload.Jobs:
 		return fmt.Errorf("%d jobs listed for a workload of %d", len(r.Jobs), r.Workload.Jobs)
+	case r.Events == nil:
+		return errors.New("events is not a list")
 	}
 	if err := r.Workload.validate(); err != nil {
 		return err
@@ -125,6 +125,7 @@ func (r Run) validate() error {
 		}
 		attempts[job.ID] = job.Attempts
 	}
+	recorded := make(map[string]int, len(r.Jobs))
 	previous := int64(0)
 	for i, event := range r.Events {
 		if event.Seq != i+1 {
@@ -140,6 +141,9 @@ func (r Run) validate() error {
 		}
 		if err := event.validate(limit); err != nil {
 			return fmt.Errorf("event %d: %w", event.Seq, err)
+		}
+		if recorded[event.Job]++; recorded[event.Job] > MaxJobEvents {
+			return fmt.Errorf("job %s has more than %d events", event.Job, MaxJobEvents)
 		}
 	}
 	if r.Summary != Summarize(r) {
@@ -194,7 +198,7 @@ func (e Event) validate(attempts int) error {
 }
 
 func validText(text string) bool {
-	if len(text) > MaxTextLength || !utf8.ValidString(text) {
+	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > MaxTextLength {
 		return false
 	}
 	for _, character := range text {
