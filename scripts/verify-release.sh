@@ -31,6 +31,7 @@ done | sort >"$work/expected"
   fail "the directory does not hold exactly the archives for $*"
 awk '{ print $2 }' "$dist/SHA256SUMS" | sort | cmp -s "$work/expected" - ||
   fail 'SHA256SUMS does not list exactly the archives'
+grep -Evq '^[0-9a-f]{64}  ' "$dist/SHA256SUMS" && fail 'SHA256SUMS has a malformed line'
 (cd "$dist" && if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi) >"$work/sums" ||
   fail "$(cat "$work/sums")"
 

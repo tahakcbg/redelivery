@@ -3,7 +3,8 @@ set -eu
 
 archive=$1
 directory=$(mktemp -d)
-trap 'rm -rf "$directory"' EXIT
+inspector=
+trap '[ -z "$inspector" ] || kill "$inspector" || :; rm -rf "$directory"' EXIT
 tar -xzf "$archive" -C "$directory" --strip-components 1
 cd "$directory"
 
@@ -20,8 +21,9 @@ echo "$version, $execution"
 
 ./redelivery run all --trace scenarios.json >recorded.txt
 ./redelivery verify scenarios.json | cmp - recorded.txt
-./redelivery batch --jobs 100 --fault-rate 1 --lease 1s --policy keyed --trace batch.json |
-  tee batch.txt
+./redelivery batch --jobs 100 --fault-rate 1 --lease 1s --policy keyed --trace batch.json >batch.txt
+cat batch.txt
+./redelivery verify batch.json | cmp - batch.txt
 grep -Eq '^duplicated requests +0 ' batch.txt
 grep -Eq '^missing records +0$' batch.txt
 
@@ -50,4 +52,5 @@ done <assets.txt
 fetch "${url}trace.json" | cmp - scenarios.json
 kill -INT "$inspector"
 wait "$inspector"
+inspector=
 echo "release artifact passed, $execution execution"

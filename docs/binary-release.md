@@ -23,7 +23,7 @@ sha256sum --ignore-missing -c SHA256SUMS       # Linux
 shasum -a 256 --ignore-missing -c SHA256SUMS   # macOS
 ```
 
-`./redelivery version` prints the revision it was built from.
+`./redelivery version` prints the tag it was built from, or the revision if there was no tag.
 
 ### macOS
 

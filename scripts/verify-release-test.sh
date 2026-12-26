@@ -48,6 +48,9 @@ reset
 : >"$work/dist/SHA256SUMS"
 expect 'missing checksum' 'SHA256SUMS does not list'
 reset
+printf 'not-a-checksum  %s.tar.gz\n' "$name" >"$work/dist/SHA256SUMS"
+expect 'malformed checksum' 'malformed line'
+reset
 rm "$work/$name/THIRD_PARTY_NOTICES.md"
 pack
 checksum
