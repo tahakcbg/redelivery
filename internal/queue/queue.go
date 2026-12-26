@@ -21,30 +21,40 @@ CREATE TABLE IF NOT EXISTS jobs (
 	attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts <= max_attempts),
 	max_attempts INTEGER NOT NULL CHECK (max_attempts > 0),
 	available_at INTEGER NOT NULL,
-	token TEXT UNIQUE,
+	token TEXT,
 	CHECK ((state = 'leased') = (token IS NOT NULL))
 ) STRICT;
 CREATE INDEX IF NOT EXISTS open_jobs ON jobs (available_at) WHERE state IN ('pending', 'leased');
 CREATE TABLE IF NOT EXISTS attempts (
-	token TEXT PRIMARY KEY,
 	job_id TEXT NOT NULL REFERENCES jobs (id),
 	number INTEGER NOT NULL,
+	token TEXT NOT NULL,
 	worker TEXT NOT NULL,
 	claimed_at INTEGER NOT NULL,
 	finished_at INTEGER,
 	outcome TEXT CHECK (outcome IN ('acknowledged', 'released', 'rejected', 'expired')),
-	UNIQUE (job_id, number),
+	PRIMARY KEY (job_id, number),
 	CHECK ((outcome IS NULL) = (finished_at IS NULL))
-) STRICT;`
+) STRICT, WITHOUT ROWID;`
 
-const claimNext = `
-UPDATE jobs SET state = 'leased', attempts = attempts + 1, token = ?, available_at = ?
-WHERE position = (
-	SELECT position FROM jobs
-	WHERE state IN ('pending', 'leased') AND available_at <= ? AND attempts < max_attempts
-	ORDER BY available_at, position LIMIT 1
+const (
+	claimNext = `
+		UPDATE jobs SET state = 'leased', attempts = attempts + 1, token = ?, available_at = ?
+		WHERE position = (
+			SELECT position FROM jobs
+			WHERE state IN ('pending', 'leased') AND available_at <= ? AND attempts < max_attempts
+			ORDER BY available_at, position LIMIT 1
+		)
+		RETURNING id, units, attempts`
+	settleClaim = `
+		UPDATE jobs SET state = ?, token = NULL, available_at = ?
+		WHERE id = ? AND token = ? AND available_at > ?`
+	startAttempt  = "INSERT INTO attempts (job_id, number, token, worker, claimed_at) VALUES (?, ?, ?, ?, ?)"
+	expireAttempt = "UPDATE attempts SET outcome = 'expired', finished_at = ? WHERE job_id = ? AND number < ? AND outcome IS NULL"
+	finishAttempt = "UPDATE attempts SET outcome = ?, finished_at = ? WHERE job_id = ? AND number = ?"
+	attemptLimit  = "SELECT max_attempts FROM jobs WHERE id = ?"
+	nextAvailable = "SELECT min(available_at) FROM jobs WHERE state IN ('pending', 'leased')"
 )
-RETURNING id, units, attempts`
 
 var ErrStaleClaim = errors.New("claim is no longer current")
 
@@ -80,6 +90,7 @@ type Status struct {
 
 type Queue struct {
 	db       *sql.DB
+	gate     *gate
 	lockWait atomic.Int64
 }
 
@@ -88,7 +99,7 @@ func Create(ctx context.Context, path string, busyTimeout time.Duration) (*Queue
 	if err != nil {
 		return nil, fmt.Errorf("queue: %w", err)
 	}
-	return &Queue{db: db}, nil
+	return start(db, path, busyTimeout)
 }
 
 func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Queue, error) {
@@ -96,7 +107,15 @@ func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Queue, 
 	if err != nil {
 		return nil, fmt.Errorf("queue: %w", err)
 	}
-	return &Queue{db: db}, nil
+	return start(db, path, busyTimeout)
+}
+
+func start(db *sql.DB, path string, busyTimeout time.Duration) (*Queue, error) {
+	gate, err := openGate(path+GateSuffix, busyTimeout)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("queue: %w", err), db.Close())
+	}
+	return &Queue{db: db, gate: gate}, nil
 }
 
 func (q *Queue) Check(ctx context.Context) error {
@@ -107,7 +126,7 @@ func (q *Queue) Check(ctx context.Context) error {
 }
 
 func (q *Queue) Close() error {
-	return q.db.Close()
+	return errors.Join(q.db.Close(), q.gate.close())
 }
 
 func (q *Queue) TakeLockWait() time.Duration {
@@ -144,14 +163,12 @@ func (q *Queue) Claim(ctx context.Context, worker string, clock Clock, lease tim
 			return err
 		}
 		found = true
-		if _, err := tx.ExecContext(ctx,
-			"UPDATE attempts SET outcome = 'expired', finished_at = ? WHERE job_id = ? AND outcome IS NULL",
-			now.UnixMicro(), claim.ID); err != nil {
-			return err
+		if claim.Attempt > 1 {
+			if _, err := tx.ExecContext(ctx, expireAttempt, now.UnixMicro(), claim.ID, claim.Attempt); err != nil {
+				return err
+			}
 		}
-		_, err = tx.ExecContext(ctx,
-			"INSERT INTO attempts (token, job_id, number, worker, claimed_at) VALUES (?, ?, ?, ?, ?)",
-			claim.Token, claim.ID, claim.Attempt, worker, now.UnixMicro())
+		_, err = tx.ExecContext(ctx, startAttempt, claim.ID, claim.Attempt, claim.Token, worker, now.UnixMicro())
 		return err
 	})
 	if err != nil || !found {
@@ -178,7 +195,7 @@ func (q *Queue) Release(ctx context.Context, claim Claim, clock Clock, delay tim
 	state := Pending
 	err := q.write(ctx, "release", func(tx *sql.Tx) error {
 		var maxAttempts int
-		if err := tx.QueryRowContext(ctx, "SELECT max_attempts FROM jobs WHERE id = ?", claim.ID).Scan(&maxAttempts); err != nil {
+		if err := tx.QueryRowContext(ctx, attemptLimit, claim.ID).Scan(&maxAttempts); err != nil {
 			return err
 		}
 		if claim.Attempt >= maxAttempts {
@@ -195,19 +212,20 @@ func (q *Queue) ReapExhausted(ctx context.Context, clock Clock) ([]Claim, error)
 	err := q.write(ctx, "reap", func(tx *sql.Tx) error {
 		now := clock()
 		rows, err := tx.QueryContext(ctx, `
-			SELECT id, units, attempts, token FROM jobs
-			WHERE state = 'leased' AND available_at <= ? AND attempts = max_attempts`, now.UnixMicro())
+			UPDATE jobs SET state = 'dead', token = NULL
+			WHERE state = 'leased' AND available_at <= ? AND attempts = max_attempts
+			RETURNING id, units, attempts`, now.UnixMicro())
 		if err != nil {
 			return err
 		}
 		reaped, err = collect(rows, func(claim *Claim) []any {
-			return []any{&claim.ID, &claim.Units, &claim.Attempt, &claim.Token}
+			return []any{&claim.ID, &claim.Units, &claim.Attempt}
 		})
 		if err != nil {
 			return err
 		}
 		for _, claim := range reaped {
-			if err := finish(ctx, tx, claim, now, Dead, now, "expired"); err != nil {
+			if err := finish(ctx, tx, claim, now, "expired"); err != nil {
 				return err
 			}
 		}
@@ -221,8 +239,7 @@ func (q *Queue) ReapExhausted(ctx context.Context, clock Clock) ([]Claim, error)
 
 func (q *Queue) NextAvailable(ctx context.Context) (at time.Time, open bool, err error) {
 	var earliest sql.NullInt64
-	err = q.db.QueryRowContext(ctx,
-		"SELECT min(available_at) FROM jobs WHERE state IN ('pending', 'leased')").Scan(&earliest)
+	err = q.db.QueryRowContext(ctx, nextAvailable).Scan(&earliest)
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("find next available job: %w", sqlite.Classify(err))
 	}
@@ -244,6 +261,13 @@ func (q *Queue) Jobs(ctx context.Context) ([]Status, error) {
 }
 
 func (q *Queue) write(ctx context.Context, action string, body func(*sql.Tx) error) error {
+	queued := time.Now()
+	err := q.gate.enter(ctx)
+	q.lockWait.Add(int64(time.Since(queued)))
+	if err != nil {
+		return fmt.Errorf("%s: %w", action, err)
+	}
+	defer q.gate.leave()
 	waited, err := sqlite.InTx(ctx, q.db, body)
 	q.lockWait.Add(int64(waited))
 	if err != nil {
@@ -253,26 +277,20 @@ func (q *Queue) write(ctx context.Context, action string, body func(*sql.Tx) err
 }
 
 func settle(ctx context.Context, tx *sql.Tx, claim Claim, now time.Time, state State, availableAt time.Time, outcome string) error {
-	var current bool
-	err := tx.QueryRowContext(ctx,
-		"SELECT EXISTS (SELECT 1 FROM jobs WHERE id = ? AND token = ? AND available_at > ?)",
-		claim.ID, claim.Token, now.UnixMicro()).Scan(&current)
+	result, err := tx.ExecContext(ctx, settleClaim, state, availableAt.UnixMicro(), claim.ID, claim.Token, now.UnixMicro())
 	if err != nil {
 		return err
 	}
-	if !current {
+	if settled, err := result.RowsAffected(); err != nil {
+		return err
+	} else if settled == 0 {
 		return ErrStaleClaim
 	}
-	return finish(ctx, tx, claim, now, state, availableAt, outcome)
+	return finish(ctx, tx, claim, now, outcome)
 }
 
-func finish(ctx context.Context, tx *sql.Tx, claim Claim, now time.Time, state State, availableAt time.Time, outcome string) error {
-	if _, err := tx.ExecContext(ctx, "UPDATE jobs SET state = ?, token = NULL, available_at = ? WHERE id = ?",
-		state, availableAt.UnixMicro(), claim.ID); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, "UPDATE attempts SET outcome = ?, finished_at = ? WHERE token = ?",
-		outcome, now.UnixMicro(), claim.Token)
+func finish(ctx context.Context, tx *sql.Tx, claim Claim, now time.Time, outcome string) error {
+	_, err := tx.ExecContext(ctx, finishAttempt, outcome, now.UnixMicro(), claim.ID, claim.Attempt)
 	return err
 }
 

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/tahakcbg/redelivery/internal/queue"
 	"github.com/tahakcbg/redelivery/internal/trace"
 )
 
@@ -24,8 +25,9 @@ const (
 var (
 	databases  = []string{queueFileName, ledgerFileName}
 	stateFiles = []string{
-		queueFileName, queueFileName + "-wal", queueFileName + "-shm", queueFileName + "-journal",
-		ledgerFileName, ledgerFileName + "-wal", ledgerFileName + "-shm", ledgerFileName + "-journal",
+		queueFileName, ledgerFileName,
+		queueFileName + "-wal", queueFileName + "-shm", queueFileName + "-journal", queueFileName + queue.GateSuffix,
+		ledgerFileName + "-wal", ledgerFileName + "-shm", ledgerFileName + "-journal",
 	}
 )
 
