@@ -43,6 +43,13 @@ func Check(ctx context.Context, db *sql.DB) error {
 	if result != "ok" {
 		return errors.New(result)
 	}
+	var orphans int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM pragma_foreign_key_check").Scan(&orphans); err != nil {
+		return Classify(err)
+	}
+	if orphans > 0 {
+		return fmt.Errorf("%d rows refer to rows that do not exist", orphans)
+	}
 	return nil
 }
 

@@ -77,11 +77,40 @@ func (s *site) enqueue(ctx context.Context, batch Batch) error {
 }
 
 func (s *site) audit(ctx context.Context, expected []trace.Job) ([]trace.Job, error) {
-	statuses, err := s.queue.Jobs(ctx)
+	totals, err := s.ledger.Totals(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return s.match(ctx, expected, totals)
+}
+
+// verify also requires that both stores can belong to one run of the workload.
+// A resumed run would add to anything it accepts here.
+func (s *site) verify(ctx context.Context, workload manifest) ([]trace.Job, error) {
+	if err := s.queue.Check(ctx, workload.Batch.MaxAttempts); err != nil {
+		return nil, err
+	}
+	if err := s.ledger.Check(ctx); err != nil {
+		return nil, err
+	}
 	totals, err := s.ledger.Totals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := s.match(ctx, workload.Batch.Workload(), totals)
+	if err != nil {
+		return nil, err
+	}
+	for _, job := range stored {
+		if err := checkEntries(job, totals[job.ID], workload.Policy); err != nil {
+			return nil, err
+		}
+	}
+	return stored, nil
+}
+
+func (s *site) match(ctx context.Context, expected []trace.Job, totals map[string]ledger.Total) ([]trace.Job, error) {
+	statuses, err := s.queue.Jobs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +118,7 @@ func (s *site) audit(ctx context.Context, expected []trace.Job) ([]trace.Job, er
 		return nil, fmt.Errorf("queue holds %d jobs, workload has %d", len(statuses), len(expected))
 	}
 	audited := make([]trace.Job, len(expected))
+	unknown := len(totals)
 	for i, job := range expected {
 		status := statuses[i]
 		if status.ID != job.ID || status.Units != job.Units {
@@ -96,38 +126,32 @@ func (s *site) audit(ctx context.Context, expected []trace.Job) ([]trace.Job, er
 		}
 		job.Attempts = status.Attempts
 		job.State = jobState(status.State)
-		job.Entries = totals[job.ID].Entries
-		job.RecordedUnits = totals[job.ID].Units
-		delete(totals, job.ID)
+		if total, found := totals[job.ID]; found {
+			job.Entries, job.RecordedUnits = total.Entries, total.Units
+			unknown--
+		}
 		audited[i] = job
 	}
-	if len(totals) > 0 {
-		return nil, fmt.Errorf("ledger holds entries for %d unknown requests", len(totals))
+	if unknown > 0 {
+		return nil, fmt.Errorf("ledger holds entries for %d unknown requests", unknown)
 	}
 	return audited, nil
 }
 
-func (s *site) verify(ctx context.Context, workload manifest) ([]trace.Job, error) {
-	if err := errors.Join(s.queue.Check(ctx), s.ledger.Check(ctx)); err != nil {
-		return nil, err
-	}
-	stored, err := s.audit(ctx, workload.Batch.Workload())
-	if err != nil {
-		return nil, err
-	}
-	return stored, checkHistory(stored)
-}
-
-// checkHistory rejects stores that cannot belong to the same run: every entry
-// needs an attempt, and a job is done only after the receiver stored an entry.
-func checkHistory(jobs []trace.Job) error {
-	for _, job := range jobs {
-		switch {
-		case job.Entries > job.Attempts:
-			return fmt.Errorf("the ledger holds %d entries for %s, but the queue records %d attempts", job.Entries, job.ID, job.Attempts)
-		case job.State == trace.Done && job.Entries == 0:
-			return fmt.Errorf("the queue marks %s done, but the ledger has no entry for it", job.ID)
-		}
+func checkEntries(job trace.Job, total ledger.Total, policy trace.Policy) error {
+	switch {
+	case total.Entries > job.Attempts:
+		return fmt.Errorf("the ledger holds %d entries for %s, but the queue records %d attempts", total.Entries, job.ID, job.Attempts)
+	case total.Entries == 0 && job.State == trace.Done:
+		return fmt.Errorf("the queue marks %s done, but the ledger has no entry for it", job.ID)
+	case total.Entries == 0:
+		return nil
+	case total.Smallest != job.Units || total.Largest != job.Units:
+		return fmt.Errorf("the ledger holds an entry for %s that is not for its %d units", job.ID, job.Units)
+	case policy == trace.Keyed && total.OwnKeys != total.Entries:
+		return fmt.Errorf("the ledger holds an entry for %s without its key, so a retry could record it again", job.ID)
+	case policy == trace.Unkeyed && total.Keys > 0:
+		return fmt.Errorf("the ledger holds an entry for %s under a key, but this workload sends none", job.ID)
 	}
 	return nil
 }

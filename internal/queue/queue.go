@@ -54,6 +54,34 @@ const (
 	finishAttempt = "UPDATE attempts SET outcome = ?, finished_at = ? WHERE job_id = ? AND number = ?"
 	attemptLimit  = "SELECT max_attempts FROM jobs WHERE id = ?"
 	nextAvailable = "SELECT min(available_at) FROM jobs WHERE state IN ('pending', 'leased')"
+	findProblem   = `
+		WITH history AS (
+			SELECT job_id, count(*) AS recorded, min(number) AS first, max(number) AS last,
+				count(*) FILTER (WHERE number < jobs.attempts AND coalesce(outcome, '') NOT IN ('released', 'expired')) AS unretried
+			FROM attempts JOIN jobs ON jobs.id = job_id
+			GROUP BY job_id
+		), examined AS (
+			SELECT position, jobs.id, CASE
+				WHEN max_attempts <> ?1
+					THEN format('allows %d attempts instead of %d', max_attempts, ?1)
+				WHEN attempts <> coalesce(recorded, 0) OR attempts <> coalesce(last, 0) OR first <> 1
+					THEN format('counts %d attempts, but its history has %d', attempts, coalesce(recorded, 0))
+				WHEN unretried > 0
+					THEN 'was retried after an attempt that ended it'
+				WHEN NOT coalesce(CASE state
+					WHEN 'pending' THEN attempts = 0 OR (latest.outcome = 'released' AND attempts < max_attempts)
+					WHEN 'leased' THEN latest.outcome IS NULL AND latest.token = jobs.token
+					WHEN 'done' THEN latest.outcome = 'acknowledged'
+					ELSE latest.outcome = 'rejected' OR (latest.outcome IN ('released', 'expired') AND attempts = max_attempts)
+				END, FALSE)
+					THEN format('is %s after %d of %d attempts, but the last one is %s',
+						state, attempts, max_attempts, coalesce(latest.outcome, 'open'))
+			END AS problem
+			FROM jobs
+			LEFT JOIN history ON history.job_id = jobs.id
+			LEFT JOIN attempts latest ON latest.job_id = jobs.id AND latest.number = jobs.attempts
+		)
+		SELECT id, problem FROM examined WHERE problem IS NOT NULL ORDER BY position LIMIT 1`
 )
 
 var ErrStaleClaim = errors.New("claim is no longer current")
@@ -124,11 +152,21 @@ func start(ctx context.Context, db *sql.DB, path string, busyTimeout time.Durati
 	return &Queue{db: db, statements: statements, gate: gate}, nil
 }
 
-func (q *Queue) Check(ctx context.Context) error {
+// Check rejects a queue that this package cannot have written: every job must
+// allow maxAttempts, and its state must follow from its recorded attempts.
+func (q *Queue) Check(ctx context.Context, maxAttempts int) error {
 	if err := sqlite.Check(ctx, q.db); err != nil {
 		return fmt.Errorf("queue is damaged: %w", err)
 	}
-	return nil
+	var id, problem string
+	err := q.db.QueryRowContext(ctx, findProblem, maxAttempts).Scan(&id, &problem)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check queue: %w", sqlite.Classify(err))
+	}
+	return fmt.Errorf("queue is inconsistent: %s %s", id, problem)
 }
 
 func (q *Queue) Close() error {

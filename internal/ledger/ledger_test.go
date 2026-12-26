@@ -70,7 +70,7 @@ func TestKeySurvivesReopenAndRejectsDifferentPayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(totals) != 1 || totals["a"] != (ledger.Total{Entries: 1, Units: 2}) {
+	if len(totals) != 1 || totals["a"] != (ledger.Total{Entries: 1, Units: 2, Smallest: 2, Largest: 2, Keys: 1, OwnKeys: 1}) {
 		t.Errorf("totals = %v, want one entry of 2 units for a", totals)
 	}
 }

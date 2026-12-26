@@ -40,9 +40,15 @@ type Receipt struct {
 	Entries  int
 }
 
+// Total sums the entries of one request. Keys counts those stored under any
+// key, and OwnKeys those whose key is the request ID.
 type Total struct {
-	Entries int
-	Units   int64
+	Entries  int
+	Units    int64
+	Smallest int64
+	Largest  int64
+	Keys     int
+	OwnKeys  int
 }
 
 type Ledger struct {
@@ -124,7 +130,10 @@ func (l *Ledger) Entries(ctx context.Context, requestID string) (int, error) {
 }
 
 func (l *Ledger) Totals(ctx context.Context) (totals map[string]Total, err error) {
-	rows, err := l.db.QueryContext(ctx, "SELECT request_id, count(*), sum(units) FROM entries GROUP BY request_id")
+	rows, err := l.db.QueryContext(ctx, `
+		SELECT request_id, count(*), sum(units), min(units), max(units),
+			count(idempotency_key), count(*) FILTER (WHERE idempotency_key = request_id)
+		FROM entries GROUP BY request_id`)
 	if err != nil {
 		return nil, fmt.Errorf("read totals: %w", sqlite.Classify(err))
 	}
@@ -133,7 +142,7 @@ func (l *Ledger) Totals(ctx context.Context) (totals map[string]Total, err error
 	for rows.Next() {
 		var requestID string
 		var total Total
-		if err := rows.Scan(&requestID, &total.Entries, &total.Units); err != nil {
+		if err := rows.Scan(&requestID, &total.Entries, &total.Units, &total.Smallest, &total.Largest, &total.Keys, &total.OwnKeys); err != nil {
 			return nil, fmt.Errorf("read totals: %w", err)
 		}
 		totals[requestID] = total
