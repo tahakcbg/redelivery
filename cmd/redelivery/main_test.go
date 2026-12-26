@@ -109,10 +109,12 @@ func countRows(t *testing.T, path, query string) int {
 
 func children(t *testing.T, parent int) []int {
 	t.Helper()
-	listed, err := exec.CommandContext(t.Context(), "pgrep", "-P", strconv.Itoa(parent)).Output()
-	if err != nil {
-		t.Fatalf("list workers: %v", err)
-	}
+	var listed []byte
+	eventually(t, "a worker is running", func() bool {
+		var err error
+		listed, err = exec.CommandContext(t.Context(), "pgrep", "-P", strconv.Itoa(parent)).Output()
+		return err == nil
+	})
 	var found []int
 	for field := range strings.FieldsSeq(string(listed)) {
 		pid, err := strconv.Atoi(field)
@@ -179,6 +181,7 @@ func TestUsageErrors(t *testing.T) {
 		"fault rate must be between":   {"batch", "--fault-rate", "NaN"},
 		"at most one trace":            {"inspect", "a", "b"},
 		"port must be between":         {"inspect", "--port", "70000"},
+		"port must be":                 {"demo", "--port", "70000"},
 		"verify needs one trace":       {"verify"},
 		"demo takes no arguments":      {"demo", "extra"},
 	}
@@ -227,12 +230,19 @@ func TestUnreadableTracesFailClearly(t *testing.T) {
 }
 
 func TestUnwritableTracePathFails(t *testing.T) {
-	p, code := execute(t, "run", "none", "--trace", filepath.Join(t.TempDir(), "missing", "trace.json"))
-	if code != 1 || !strings.Contains(p.stderr.String(), "save trace") {
-		t.Errorf("exit %d with %q, want 1 with a save error", code, p.stderr.String())
+	missing := filepath.Join(t.TempDir(), "missing", "trace.json")
+	for _, args := range [][]string{{"run", "none"}, {"demo"}, {"batch", "--jobs", "1"}} {
+		p, code := execute(t, append(args, "--trace", missing)...)
+		if code != 1 || !strings.Contains(p.stderr.String(), "save trace") {
+			t.Errorf("%v: exit %d with %q, want 1 with a save error", args, code, p.stderr.String())
+		}
+		if p.stdout.Len() > 0 {
+			t.Errorf("%v: ran before checking the trace path", args)
+		}
 	}
-	if !strings.Contains(p.stdout.String(), "ENTRIES") {
-		t.Error("results were lost with the trace")
+	p, code := execute(t, "run", "none", "--trace", t.TempDir())
+	if code != 1 || !strings.Contains(p.stdout.String(), "ENTRIES") {
+		t.Errorf("exit %d, want 1 after printing results: %s", code, p.stdout.String())
 	}
 }
 
@@ -277,6 +287,7 @@ func TestSignalsStopWorkersAndBatchResumes(t *testing.T) {
 	}{
 		"interrupt": {syscall.SIGINT, 130},
 		"terminate": {syscall.SIGTERM, 130},
+		"hangup":    {syscall.SIGHUP, 130},
 		"kill":      {syscall.SIGKILL, -1},
 	}
 	for name, test := range tests {
@@ -296,6 +307,11 @@ func TestSignalsStopWorkersAndBatchResumes(t *testing.T) {
 				return countRows(t, queue, "SELECT count(*) FROM jobs WHERE state = 'done'") >= 10
 			})
 			workers := children(t, interrupted.command.Process.Pid)
+			for _, pid := range workers {
+				if group, err := syscall.Getpgid(pid); err == nil && group != pid {
+					t.Errorf("worker %d is in group %d, so a terminal signal would reach it", pid, group)
+				}
+			}
 			if err := interrupted.command.Process.Signal(test.signal); err != nil {
 				t.Fatal(err)
 			}
@@ -332,4 +348,75 @@ func TestSignalsStopWorkersAndBatchResumes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStuckWorkersDoNotBlockShutdown(t *testing.T) {
+	tests := map[string]struct {
+		signals int
+		limit   time.Duration
+	}{
+		"second signal": {signals: 2, limit: 4 * time.Second},
+		"deadline":      {signals: 1, limit: deadline},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "trace.json")
+			batch := prepare(t, "batch", "--jobs", "5000", "--workers", "2", "--fault-rate", "0", "--policy", "keyed", "--lease", "1s", "--trace", path)
+			if err := batch.command.Start(); err != nil {
+				t.Fatal(err)
+			}
+			var stores []string
+			eventually(t, "some jobs are done", func() bool {
+				stores, _ = filepath.Glob(filepath.Join(batch.temporary, "*", "keyed", "queue.db"))
+				return len(stores) == 1 && countRows(t, stores[0], "SELECT count(*) FROM jobs WHERE state = 'done'") >= 10
+			})
+			workers := children(t, batch.command.Process.Pid)
+			if err := syscall.Kill(workers[0], syscall.SIGSTOP); err != nil {
+				t.Fatal(err)
+			}
+			signalled := time.Now()
+			for range test.signals {
+				if err := batch.command.Process.Signal(syscall.SIGINT); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(20 * pollInterval)
+			}
+			if code := batch.wait(t); code != 130 {
+				t.Errorf("exit %d with %q, want 130", code, batch.stderr.String())
+			}
+			if elapsed := time.Since(signalled); elapsed > test.limit {
+				t.Errorf("shutdown took %s, limit is %s", elapsed, test.limit)
+			}
+			for _, pid := range workers {
+				eventually(t, "worker exits", func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) })
+			}
+			batch.expectNoTemporaryFiles(t)
+			if status := loadTrace(t, path).Runs[0].Status; status != trace.Interrupted {
+				t.Errorf("trace status = %s, want interrupted", status)
+			}
+		})
+	}
+}
+
+func TestClosedOutputStillCleansUp(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	batch := prepare(t, "batch", "--jobs", "5")
+	batch.command.Stdout = writer
+	if err := batch.command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	code := batch.wait(t)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if code != 1 || !strings.Contains(batch.stderr.String(), "broken pipe") {
+		t.Errorf("exit %d with %q, want 1 with a write error", code, batch.stderr.String())
+	}
+	batch.expectNoTemporaryFiles(t)
 }

@@ -63,9 +63,12 @@ var errInterrupted = errors.New("interrupted")
 
 type command func(context.Context, []string, Streams) error
 
-func Run(ctx context.Context, args []string, streams Streams) int {
+func Run(ctx context.Context, abort <-chan struct{}, args []string, streams Streams) int {
+	batch := func(ctx context.Context, args []string, streams Streams) error {
+		return runBatch(ctx, abort, args, streams)
+	}
 	commands := map[string]command{
-		"demo": demo, "run": runScenarios, "batch": runBatch, "inspect": inspect, "verify": verify,
+		"demo": demo, "run": runScenarios, "batch": batch, "inspect": inspect, "verify": verify,
 		"version": printVersion, "help": printHelp, "--help": printHelp, "-h": printHelp,
 		lab.WorkerCommand: runWorker,
 	}
@@ -126,6 +129,9 @@ func demo(ctx context.Context, args []string, streams Streams) error {
 	} else if len(positional) > 0 {
 		return usageError{"demo takes no arguments"}
 	}
+	if err := errors.Join(checkPort(*port), checkDestination(*path)); err != nil {
+		return err
+	}
 	runs, err := scenarioRuns(ctx, trace.Faults, trace.Policies)
 	if err != nil {
 		return err
@@ -164,6 +170,9 @@ func runScenarios(ctx context.Context, args []string, streams Streams) error {
 	if err != nil {
 		return err
 	}
+	if err := checkDestination(*path); err != nil {
+		return err
+	}
 	runs, err := scenarioRuns(ctx, faults, policies)
 	if err != nil {
 		return err
@@ -192,7 +201,7 @@ func scenarioRuns(ctx context.Context, faults []trace.Fault, policies []trace.Po
 	return runs, nil
 }
 
-func runBatch(ctx context.Context, args []string, streams Streams) (err error) {
+func runBatch(ctx context.Context, abort <-chan struct{}, args []string, streams Streams) (err error) {
 	flags := newFlags("batch", streams)
 	batch := lab.Batch{}
 	flags.IntVar(&batch.Jobs, "jobs", 100, fmt.Sprintf("unique requests, up to %d", trace.MaxJobs))
@@ -222,12 +231,20 @@ func runBatch(ctx context.Context, args []string, streams Streams) (err error) {
 	if err != nil {
 		return err
 	}
+	laboratory.Abort = abort
 	root := *data
-	if root == "" {
+	if root != "" {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			return fmt.Errorf("create data directory: %w", err)
+		}
+	} else {
 		if root, err = os.MkdirTemp("", "redelivery-"); err != nil {
 			return fmt.Errorf("create run directory: %w", err)
 		}
 		defer func() { err = errors.Join(err, os.RemoveAll(root)) }()
+	}
+	if err := checkDestination(*path); err != nil {
+		return err
 	}
 	var runs []trace.Run
 	for _, policy := range policies {
@@ -266,6 +283,9 @@ func inspect(ctx context.Context, args []string, streams Streams) error {
 	if len(positional) > 1 {
 		return usageError{"inspect takes at most one trace file"}
 	}
+	if err := checkPort(*port); err != nil {
+		return err
+	}
 	var source inspector.Source
 	if len(positional) == 1 {
 		document, err := loadTrace(positional[0])
@@ -292,10 +312,14 @@ func verify(_ context.Context, args []string, streams Streams) error {
 	return printResults(streams.Out, document)
 }
 
-func serve(ctx context.Context, port int, source inspector.Source, streams Streams) error {
+func checkPort(port int) error {
 	if port < 0 || port > 65535 {
 		return usageError{"port must be between 0 and 65535"}
 	}
+	return nil
+}
+
+func serve(ctx context.Context, port int, source inspector.Source, streams Streams) error {
 	return inspector.Serve(ctx, port, source, func(url string) error {
 		_, err := fmt.Fprintf(streams.Out, "Inspector: %s (Ctrl-C to stop)\n", url)
 		return err

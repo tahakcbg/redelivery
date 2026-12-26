@@ -22,6 +22,17 @@ func loadTrace(path string) (document trace.Document, err error) {
 	return document, nil
 }
 
+func checkDestination(path string) error {
+	if path == "" {
+		return nil
+	}
+	probe, err := os.CreateTemp(filepath.Dir(path), ".redelivery-*")
+	if err != nil {
+		return fmt.Errorf("save trace: %w", err)
+	}
+	return errors.Join(probe.Close(), os.Remove(probe.Name()))
+}
+
 func saveTrace(path string, document trace.Document) (err error) {
 	file, err := os.CreateTemp(filepath.Dir(path), ".redelivery-*")
 	if err != nil {

@@ -81,7 +81,7 @@ func printBatch(out io.Writer, run trace.Run) error {
 		{"done / dead / open", fmt.Sprintf("%d / %d / %d", summary.Done, summary.Dead, summary.Open)},
 		{"claim to ack", fmt.Sprintf("p50 %s, p95 %s", microseconds(summary.LatencyP50US), microseconds(summary.LatencyP95US))},
 		{"queue lock wait", fmt.Sprintf("total %s, p95 %s", microseconds(summary.QueueLockWaitUS), microseconds(summary.QueueLockWaitP95))},
-		{"stale acks", strconv.Itoa(summary.StaleAcks)},
+		{"stale results", strconv.Itoa(summary.StaleAcks)},
 		{"missing records", strconv.Itoa(summary.MissingJobs)},
 		{"duplicated requests", fmt.Sprintf("%d (%d extra entries)", summary.DuplicatedJobs, summary.ExtraEntries)},
 		{"wrong units", strconv.Itoa(summary.WrongUnitJobs)},
