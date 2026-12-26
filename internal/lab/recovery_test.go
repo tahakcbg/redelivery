@@ -102,6 +102,11 @@ func TestContradictingStoresAreRefusedUnchanged(t *testing.T) {
 			damage: `DELETE FROM attempts;
 				UPDATE jobs SET state = 'pending', attempts = 0, available_at = iif(id = 'req-00002', 4000000000000000, 0)`,
 		},
+		"only untouched job never comes": {
+			policy: trace.Keyed, database: "queue.db", message: "req-00002 is due at a time that its history does not explain",
+			damage: `DELETE FROM attempts WHERE job_id = 'req-00002';
+				UPDATE jobs SET state = 'pending', attempts = 0, available_at = 4000000000000000 WHERE id = 'req-00002'`,
+		},
 		"attempt of an unknown job": {
 			policy: trace.Keyed, database: "queue.db", message: "1 rows refer to rows that do not exist",
 			damage: "INSERT INTO attempts VALUES ('req-9', 1, 'token', 'worker', 0, NULL, NULL)",

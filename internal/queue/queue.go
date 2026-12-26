@@ -80,6 +80,7 @@ const (
 					WHEN state = 'leased' THEN available_at - latest.claimed_at BETWEEN ?2 AND ?2 + 1
 					WHEN state = 'pending' AND attempts > 0 THEN available_at - latest.finished_at BETWEEN ?3 AND ?3 + 1
 					WHEN state = 'pending' THEN available_at = (SELECT min(available_at) FROM jobs WHERE state = 'pending' AND attempts = 0)
+						AND available_at <= coalesce((SELECT min(claimed_at) FROM attempts WHERE number = 1), available_at)
 					ELSE TRUE
 				END
 					THEN 'is due at a time that its history does not explain'
