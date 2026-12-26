@@ -32,8 +32,6 @@ function columnsOf({ left, right }: Comparison) {
   return alignEvents(left.indexed.run.events, right?.indexed.run.events ?? []);
 }
 
-const LEASE = 1_000_000;
-
 function event(kind: Kind, attempt = 1, at_us = 0): TraceEvent {
   return {
     seq: 1,
@@ -133,7 +131,11 @@ describe('spans', () => {
   it('stacks overlapping workers but not their leases', () => {
     const columns = columnsOf(comparison('fault.overlap'));
     expect(workSpans(columns, 'left').map(({ row }) => row)).toEqual([0, 1]);
-    expect(leaseSpans(columns, 'left', LEASE).map(({ row }) => row)).toEqual([0, 0]);
+    expect(
+      leaseSpans(columns, 'left', comparison('fault.overlap').left.indexed.run).map(
+        ({ row }) => row,
+      ),
+    ).toEqual([0, 0]);
   });
 
   it('reuses the row after a killed worker', () => {
@@ -158,7 +160,7 @@ describe('leases in recorded batches', () => {
     load('batch').runs.flatMap((run) => run.jobs.map((job) => [run.policy, job, run] as const)),
   )('gives a job in the %s run one lease at a time', (_, job, run) => {
     const columns = single(run, job.id);
-    const leases = leaseSpans(columns, 'left', LEASE);
+    const leases = leaseSpans(columns, 'left', run);
     expect(leases.map(({ attempt }) => attempt)).toEqual([1, 2]);
     const [first, second] = leases;
     if (!first || !second) return;
@@ -174,7 +176,7 @@ describe('leases in recorded batches', () => {
     const [run] = load('batch').runs;
     if (!run) throw new Error('fixture has no runs');
     const columns = single(run, 'req-00005');
-    const [lease] = leaseSpans(columns, 'left', LEASE);
+    const [lease] = leaseSpans(columns, 'left', run);
     const [work] = workSpans(columns, 'left');
     expect(kindAt(columns, work?.to)).toBe('killed');
     expect(lease?.to).toBeGreaterThan(work?.to ?? Infinity);
@@ -182,10 +184,12 @@ describe('leases in recorded batches', () => {
 
   it('keeps leases apart when two runs are aligned', () => {
     const { runs } = load('batch');
+    const [run] = runs;
+    if (!run) throw new Error('fixture has no runs');
     const [left, right] = runs.map((run) => run.events.filter(({ job }) => job === 'req-00005'));
     const columns = alignEvents(left ?? [], right ?? []);
     for (const side of ['left', 'right'] as const) {
-      const [first, second] = leaseSpans(columns, side, LEASE);
+      const [first, second] = leaseSpans(columns, side, run);
       expect(first?.to).toBe(second?.from);
     }
   });
@@ -195,7 +199,7 @@ describe('leases in recorded batches', () => {
     if (!run) throw new Error('fixture has no runs');
     const columns = single(run, 'req-00005');
     const last = columns.length - 1;
-    expect(leaseSpans(columns, 'left', LEASE)).toEqual([
+    expect(leaseSpans(columns, 'left', run)).toEqual([
       { attempt: 1, from: 1, to: last, knownTo: last, row: 0 },
     ]);
   });
@@ -204,14 +208,14 @@ describe('leases in recorded batches', () => {
     const [run] = load('resumed').runs;
     if (!run) throw new Error('fixture has no runs');
     const columns = single(run, 'req-00005');
-    expect(leaseSpans(columns, 'left', LEASE)).toEqual([
+    expect(leaseSpans(columns, 'left', run)).toEqual([
       { attempt: 2, from: 0, to: 6, knownTo: 6, row: 0 },
     ]);
   });
 
   it('prefers a recorded expiry to the next claim', () => {
     const columns = columnsOf(comparison('fault.overlap'));
-    const [first] = leaseSpans(columns, 'left', LEASE);
+    const [first] = leaseSpans(columns, 'left', comparison('fault.overlap').left.indexed.run);
     expect(kindAt(columns, first?.to)).toBe('lease_expired');
     expect(first?.knownTo).toBe(first?.to);
   });
@@ -223,6 +227,10 @@ describe('leases that run out', () => {
       events.map(([kind, attempt, at]) => event(kind, attempt, at)),
       [],
     );
+  const runFor = (wall_us: number): Run => {
+    const { run } = comparison('fault.overlap').left.indexed;
+    return { ...run, wall_us, workload: { ...run.workload, lease_us: 100 } };
+  };
 
   it('ends at a rejected acknowledgement, not at the next claim', () => {
     const columns = columnsAt(
@@ -231,7 +239,7 @@ describe('leases that run out', () => {
       ['ack_rejected', 1, 442],
       ['claimed', 2, 645],
     );
-    expect(leaseSpans(columns, 'left', 100)).toMatchObject([
+    expect(leaseSpans(columns, 'left', runFor(1000))).toMatchObject([
       { attempt: 1, from: 0, knownTo: 1, to: 2 },
       { attempt: 2, from: 3, knownTo: 3, to: 3 },
     ]);
@@ -239,12 +247,16 @@ describe('leases that run out', () => {
 
   it('is not known to last past its time', () => {
     const columns = columnsAt(['claimed', 1, 0], ['sent', 1, 10], ['responded', 1, 150]);
-    expect(leaseSpans(columns, 'left', 100)).toMatchObject([{ from: 0, knownTo: 1, to: 2 }]);
+    expect(leaseSpans(columns, 'left', runFor(1000))).toMatchObject([
+      { from: 0, knownTo: 1, to: 2 },
+    ]);
   });
 
   it('lasted to an accepted acknowledgement, even one recorded late', () => {
     const columns = columnsAt(['claimed', 1, 0], ['responded', 1, 105], ['acknowledged', 1, 110]);
-    expect(leaseSpans(columns, 'left', 100)).toMatchObject([{ from: 0, knownTo: 2, to: 2 }]);
+    expect(leaseSpans(columns, 'left', runFor(1000))).toMatchObject([
+      { from: 0, knownTo: 2, to: 2 },
+    ]);
   });
 
   it('ignores a stale worker while another holds the lease', () => {
@@ -254,9 +266,29 @@ describe('leases that run out', () => {
       ['ack_rejected', 1, 130],
       ['acknowledged', 2, 140],
     );
-    expect(leaseSpans(columns, 'left', 100)).toMatchObject([
+    expect(leaseSpans(columns, 'left', runFor(1000))).toMatchObject([
       { attempt: 1, knownTo: 0, to: 1 },
       { attempt: 2, knownTo: 3, to: 3 },
+    ]);
+  });
+
+  it('is not extended by the events of the other run', () => {
+    const own = [event('claimed', 1, 0), event('killed', 1, 1)];
+    const other = [event('claimed', 1, 0), event('killed', 1, 1), event('claimed', 2, 110)];
+    const columns = alignEvents(own, other);
+    expect(leaseSpans(columns, 'left', runFor(700))).toMatchObject([{ knownTo: 1, to: 2 }]);
+    expect(leaseSpans(columns, 'left', runFor(50))).toMatchObject([{ knownTo: 2, to: 2 }]);
+  });
+
+  it('ran out before another worker gave up on the job', () => {
+    const by = (worker: string, kind: Kind, at: number) => ({ ...event(kind, 1, at), worker });
+    const reaped = [by('a', 'claimed', 0), by('a', 'killed', 1), by('b', 'dead', 102)];
+    const rejected = [by('a', 'claimed', 0), by('a', 'sent', 1), by('a', 'dead', 20)];
+    expect(leaseSpans(alignEvents(reaped, []), 'left', runFor(200))).toMatchObject([
+      { knownTo: 1, to: 2 },
+    ]);
+    expect(leaseSpans(alignEvents(rejected, []), 'left', runFor(200))).toMatchObject([
+      { knownTo: 2, to: 2 },
     ]);
   });
 });

@@ -207,21 +207,23 @@ export function ledgerEntries(events: TraceEvent[]): number | null {
   return events[0]?.kind === 'enqueued' ? 0 : null;
 }
 
-// A lease ends at a recorded event, or at the latest when its time is up. In a
-// batch nothing records that moment, so it is only known to lie before the
-// first event that rules the lease out.
-export function leaseSpans(columns: Column[], side: SideName, leaseUs: number): LeaseSpan[] {
+// A lease ends when its worker settles the job, or at the latest when its time
+// is up. In a batch nothing records that moment, so it is only known to lie
+// after the last event within the lease.
+export function leaseSpans(columns: Column[], side: SideName, run: Run): LeaseSpan[] {
   const spans: LeaseSpan[] = [];
   const last = columns.length - 1;
   let held: LeaseSpan | undefined;
+  let holder = '';
   let deadline = 0;
   let latest = 0;
   columns.forEach((column, index) => {
     const event = column[side];
     if (!event) return;
     const own = held?.attempt === event.attempt;
-    const over = event.kind === 'claimed' || (own && event.kind === 'ack_rejected');
-    if (held && own && LEASE_ENDS.includes(event.kind)) {
+    const reaped = event.kind === 'dead' && event.worker !== holder;
+    const over = event.kind === 'claimed' || (own && (event.kind === 'ack_rejected' || reaped));
+    if (held && own && !reaped && LEASE_ENDS.includes(event.kind)) {
       held.to = index;
       held.knownTo = index;
       held = undefined;
@@ -234,11 +236,13 @@ export function leaseSpans(columns: Column[], side: SideName, leaseUs: number): 
     }
     if (event.kind === 'claimed') {
       held = { attempt: event.attempt, from: index, to: last, knownTo: last, row: 0 };
-      deadline = event.at_us + leaseUs;
+      holder = event.worker;
+      deadline = event.at_us + run.workload.lease_us;
       spans.push(held);
     }
     latest = index;
   });
+  if (held && run.wall_us >= deadline) held.knownTo = Math.min(held.knownTo, latest);
   return spans;
 }
 

@@ -22,13 +22,15 @@
   );
 
   const unrecordedEnd = $derived(
-    (['left', 'right'] as const).some((side) =>
-      leaseSpans(
-        inspector.columns,
-        side,
-        comparison[side]?.indexed.run.workload.lease_us ?? 0,
-      ).some((span) => span.knownTo < Math.min(inspector.step, span.to)),
-    ),
+    (['left', 'right'] as const).some((side) => {
+      const run = comparison[side]?.indexed.run;
+      return (
+        run &&
+        leaseSpans(inspector.columns, side, run).some(
+          (span) => span.knownTo < Math.min(inspector.step, span.to),
+        )
+      );
+    }),
   );
 
   $effect(() => {
@@ -81,7 +83,7 @@
         revealed={inspector.revealed}
         {columnWidth}
         labelled={columnWidth >= LABELLED_COLUMN_WIDTH}
-        leaseUs={comparison.left.indexed.run.workload.lease_us}
+        run={comparison.left.indexed.run}
       />
       {#if comparison.right}
         <Track
@@ -93,7 +95,7 @@
           revealed={inspector.revealed}
           {columnWidth}
           labelled={columnWidth >= LABELLED_COLUMN_WIDTH}
-          leaseUs={comparison.right.indexed.run.workload.lease_us}
+          run={comparison.right.indexed.run}
         />
       {/if}
     </div>

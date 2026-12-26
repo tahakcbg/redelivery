@@ -1,7 +1,7 @@
 <script lang="ts">
   import { EVENT_COPY, formatDuration } from '../lib/copy';
   import { leaseSpans, workSpans, type Column, type SideName } from '../lib/model';
-  import { LANE_BY_KIND, type TraceEvent } from '../lib/trace';
+  import { LANE_BY_KIND, type Run, type TraceEvent } from '../lib/trace';
   import Mark from './Mark.svelte';
 
   interface Props {
@@ -13,9 +13,9 @@
     revealed: boolean;
     columnWidth: number;
     labelled: boolean;
-    leaseUs: number;
+    run: Run;
   }
-  const { name, side, title, columns, step, revealed, columnWidth, labelled, leaseUs }: Props =
+  const { name, side, title, columns, step, revealed, columnWidth, labelled, run }: Props =
     $props();
 
   const ROW = 40;
@@ -25,7 +25,7 @@
   const LABEL = { queue: 20, worker: -13, receiver: 20 };
   const TIME_WIDTH = 58;
 
-  const leases = $derived(leaseSpans(columns, side, leaseUs));
+  const leases = $derived(leaseSpans(columns, side, run));
   const work = $derived(workSpans(columns, side));
   const workerHeight = $derived(ROW * Math.max(1, ...work.map((span) => span.row + 1)));
   const receiverTop = $derived(ROW + workerHeight);
