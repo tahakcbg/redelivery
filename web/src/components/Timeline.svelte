@@ -8,7 +8,7 @@
   const { inspector, comparison }: { inspector: Inspector; comparison: Comparison } = $props();
 
   const LABEL_WIDTH = 72;
-  const LABELLED_COLUMN_WIDTH = 58;
+  const LABELLED_COLUMN_WIDTH = 51;
   const MIN_COLUMN_WIDTH = 24;
   const MAX_LABELLED_COLUMNS = 60;
 

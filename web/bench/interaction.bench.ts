@@ -7,10 +7,7 @@ const SELECTIONS = 300;
 const WARMUP = 30;
 const LOADS = 10;
 
-function quantile(samples: number[], rank: number): number {
-  const sorted = [...samples].sort((a, b) => a - b);
-  return Number((sorted[Math.ceil(sorted.length * rank) - 1] ?? NaN).toFixed(2));
-}
+const round = (value: number) => Number(value.toFixed(2));
 
 test('interaction on a 50,000-event trace', async ({ page, serve }) => {
   const output = process.env['BENCH_OUTPUT'];
@@ -80,23 +77,15 @@ test('interaction on a 50,000-event trace', async ({ page, serve }) => {
     [text, LOADS] as const,
   );
 
-  const measured = selections.slice(WARMUP);
-  const times = loads.map(({ milliseconds }) => milliseconds);
   const result = {
     recorded_at: new Date().toISOString(),
     command: `redelivery ${args.join(' ')}`,
     browser: `Chromium ${page.context().browser()?.version() ?? 'unknown'}, headless`,
     events,
-    selection_to_next_paint_ms: {
-      samples: measured.length,
-      p50: quantile(measured, 0.5),
-      p95: quantile(measured, 0.95),
-      max: quantile(measured, 1),
-    },
-    open_file_ms: { samples: times.length, p50: quantile(times, 0.5), max: quantile(times, 1) },
-    heap_after_load_mib: loads.map(({ heap_mib }) => Number(heap_mib.toFixed(1))),
+    selection_to_next_paint_ms: selections.slice(WARMUP).map(round),
+    open_file_ms: loads.map(({ milliseconds }) => round(milliseconds)),
+    heap_after_load_mib: loads.map(({ heap_mib }) => round(heap_mib)),
   };
-  await writeFile(output, `${JSON.stringify(result, null, 2)}\n`);
+  await writeFile(output, `${JSON.stringify(result, null, 1)}\n`);
   await rm(directory, { recursive: true });
-  console.log(JSON.stringify(result, null, 2));
 });

@@ -345,6 +345,15 @@ test('a phone shows the timeline labels and scrolls to the selected step', async
   await expect(page.getByText('queued', { exact: true }).first()).toBeInViewport();
 });
 
+test('a retried batch job fits a 1440 pixel screen', async ({ page, serve, batchTrace }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await serve('inspect', batchTrace);
+  await page.getByText('Closed after write', { exact: true }).first().click();
+  await page.getByRole('slider', { name: 'Step' }).press('End');
+  await expect(position(page)).toHaveText('15 of 15');
+  await expect(page.getByText('queued', { exact: true }).first()).toBeInViewport();
+});
+
 test('comparison names are never cut', async ({ page, serve }) => {
   await serve('inspect', demoTrace);
   const cutNames = (element: HTMLSelectElement) => {
