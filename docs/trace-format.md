@@ -31,7 +31,7 @@ Events carry `seq`, `at_us`, `kind`, `job` and `attempt`, and where they apply `
 | Worker | `sent`, `responded`, `request_failed`, `paused`, `resumed`, `killed` |
 | Receiver | `received`, `recorded`, `deduplicated`, `refused`, `replied`, `connection_closed` |
 
-`lease_expired` appears only in scenarios, where the coordinator controls the clock. In a batch, a second `claimed` event without a `released` event before it proves that the lease ended, but not when. The inspector draws that stretch dotted.
+`lease_expired` appears only in scenarios, where the coordinator controls the clock. In a batch, `ack_rejected`, a second `claimed` event or the lease duration can show that a lease is over, but not exactly when it ended. The inspector draws that stretch dotted.
 
 ## Reading
 
@@ -39,10 +39,11 @@ Go and TypeScript readers both reject unknown versions, missing, null or unknown
 
 Limits are 64 MiB, 16 runs, 10,000 jobs per run, 500,000 events, 1,000 events per job, 256 characters per text field and 2^53 - 1 for whole numbers. An optional field can be left out, but it cannot be `null`. An empty `events` list is valid.
 
-The Go reader is stricter in three ways. Everything it accepts, the browser accepts too.
+The Go reader is stricter in four ways. Everything it accepts, the browser accepts too.
 
+- It rejects repeated fields. `JSON.parse` keeps the last one.
 - It recomputes `summary` and rejects totals that do not match.
-- It rejects whole numbers written as `1.0` or `1e0`, and a `null` that a repeated field name overrides. `JSON.parse` hides both from the browser.
+- It rejects whole numbers written as `1.0` or `1e0`. `JSON.parse` hides the difference from the browser.
 - It rejects a byte order mark, which the browser removes while decoding the file.
 
 Run `redelivery verify` on a file you did not record.

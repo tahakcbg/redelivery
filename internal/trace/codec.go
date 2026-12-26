@@ -149,6 +149,9 @@ func (r Run) validate() error {
 	if r.Summary != Summarize(r) {
 		return errors.New("summary does not match the recorded jobs and events")
 	}
+	if r.Summary.QueueLockWaitUS < 0 || r.Summary.QueueLockWaitUS > MaxInteger {
+		return errors.New("total lock wait is out of range")
+	}
 	return nil
 }
 

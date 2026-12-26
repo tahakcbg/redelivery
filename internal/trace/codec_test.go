@@ -116,6 +116,13 @@ func TestDecodeRejectsTextItWouldAlter(t *testing.T) {
 	}
 }
 
+func TestDecodeRejectsRepeatedFields(t *testing.T) {
+	repeated := bytes.Replace(read(t, "valid.json"), []byte(`"events":`), []byte(`"events":[],"events":`), 1)
+	if _, err := trace.Decode(bytes.NewReader(repeated)); err == nil || !strings.Contains(err.Error(), "run repeats events") {
+		t.Errorf("error = %v, want one about the repeated field", err)
+	}
+}
+
 func TestDecodeRejectsOversizedInput(t *testing.T) {
 	_, err := trace.Decode(bytes.NewReader(make([]byte, trace.MaxBytes+1)))
 	if !errors.Is(err, trace.ErrTooLarge) {
@@ -150,6 +157,13 @@ func TestValidateRejectsWhatFixturesCannotExpress(t *testing.T) {
 			}
 		},
 		"not a list": func(d *trace.Document) { d.Runs[0].Events = nil },
+		"total lock wait": func(d *trace.Document) {
+			run := &d.Runs[0]
+			for i := range 2 {
+				run.Events[i].LockWaitUS = trace.MaxInteger
+			}
+			run.Summary = trace.Summarize(*run)
+		},
 	}
 	for message, change := range tests {
 		document, err := trace.Decode(bytes.NewReader(read(t, "valid.json")))

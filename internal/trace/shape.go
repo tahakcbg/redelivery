@@ -13,8 +13,8 @@ type field struct {
 	optional bool
 }
 
-// shape rejects what encoding/json accepts silently: missing fields, nulls and
-// names that differ only in case.
+// shape rejects what encoding/json accepts silently: missing fields, repeated
+// fields, nulls and names that differ only in case.
 type shape struct {
 	decoder *json.Decoder
 	fields  map[reflect.Type][]field
@@ -67,6 +67,9 @@ func (s shape) checkObject(expected reflect.Type) error {
 		}
 		if position < 0 {
 			return fmt.Errorf("%s has an unknown field %.40q", object, token)
+		}
+		if seen[position] {
+			return fmt.Errorf("%s repeats %s", object, token)
 		}
 		seen[position] = true
 		if err := s.check(fields[position].name, fields[position].kind); err != nil {
