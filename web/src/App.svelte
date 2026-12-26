@@ -70,8 +70,19 @@
     <h1>Open a trace to inspect it</h1>
     <p>
       Record one with <code>redelivery run all --trace trace.json</code>, then open the file here.
+      The included demo holds every scenario, recorded with and without a key.
     </p>
-    <OpenTrace {inspector} />
+    <div class="choices">
+      <button
+        type="button"
+        onclick={() => {
+          void inspector.openDemo();
+        }}
+      >
+        Explore the included demo
+      </button>
+      <OpenTrace {inspector} />
+    </div>
   </main>
 {:else if inspector.comparison}
   <main class={{ batch: isBatch }}>
@@ -138,6 +149,12 @@
     display: block;
     max-width: 34rem;
     margin: 12vh auto 0;
+  }
+
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
 
   .empty p {

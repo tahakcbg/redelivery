@@ -404,3 +404,10 @@ test('a shared step explains both receivers', async ({ page, serve }) => {
     'Both jobs were acknowledged, after different responses.',
   );
 });
+
+test('an empty inspector opens the included demo', async ({ page, serve }) => {
+  await serve('inspect');
+  await page.getByRole('button', { name: 'Explore the included demo' }).click();
+  await expect(page.getByLabel('Compare').locator('option')).toHaveCount(8);
+  await expect(position(page)).toHaveText('7 of 15');
+});

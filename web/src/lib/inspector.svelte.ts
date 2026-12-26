@@ -9,6 +9,7 @@ import {
   type JobFilter,
   type SideName,
 } from './model';
+import demoURL from '../../../examples/demo.json?url';
 import { LIMITS, parseTrace, TraceError, type TraceEvent } from './trace';
 
 const PLAY_INTERVAL_MS = 1_000;
@@ -67,6 +68,16 @@ export class Inspector {
       this.open(source.name, await response.text());
     } catch (error) {
       this.#fail('Could not load the served trace', error);
+    }
+  }
+
+  async openDemo(): Promise<void> {
+    try {
+      const response = await fetch(demoURL);
+      if (!response.ok) throw new Error(`the inspector answered ${response.status}`);
+      this.open('Included demo', await response.text());
+    } catch (error) {
+      this.#fail('Could not open the included demo', error);
     }
   }
 
