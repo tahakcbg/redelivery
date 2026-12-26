@@ -52,7 +52,7 @@ redelivery verify trace.json                          # recompute its summary an
 
 In a batch, the first Ctrl-C lets each worker finish its current job. A second one kills the workers. Both keep the results so far. In `run`, and while `demo` is still recording, one Ctrl-C stops at once and saves nothing.
 
-To resume a batch, repeat the command with the same `--data` and flags. If the directory is damaged or incomplete, the batch stops, says why and changes nothing. A `--trace` file cannot replace a file that belongs to a data directory.
+To resume a batch, repeat the command with the same `--data` and flags. If the directory is damaged or incomplete, the batch stops, says why and changes no records. A `--trace` file cannot replace a file that belongs to a data directory.
 
 Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. A batch with duplicated entries still exits 0, because duplicates are a result and not an error.
 

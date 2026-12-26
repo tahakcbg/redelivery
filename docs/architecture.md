@@ -35,9 +35,9 @@ A worker is the same executable, started as a child process. It receives the que
 | Reap | `queue.db` | dead-letter jobs whose last permitted attempt has outlived its lease |
 | Record | `ledger.db` | insert the entry under its unique key, or compare the payload with the original |
 
-No transaction spans both files or stays open during an HTTP request. Both files use WAL with `synchronous=FULL`. Every write starts with `BEGIN IMMEDIATE` and waits up to 5 seconds for the lock. A worker that cannot get the lock exits, and its job returns when the lease expires. A lease is timed from the moment the lock is held, not from when the worker started waiting.
+No transaction spans both files or stays open during an HTTP request. Both files use WAL with `synchronous=FULL`. Every write starts with `BEGIN IMMEDIATE` and waits for the lock. A worker that cannot get the lock exits, and its job returns when the lease expires. A lease is timed from the moment the lock is held, not from when the worker started waiting.
 
-Writers of `queue.db` first take an advisory lock on `queue.db-gate`. The kernel wakes the next writer as soon as the lock is free. SQLite on its own retries after sleeping for 1 ms or more, which is longer than most writes take. The gate only decides who waits where. SQLite still takes its own lock, so a missing or ignored gate costs speed, not correctness. Idle workers only read the queue until a job is due.
+Writers of `queue.db` first take an advisory lock on `queue.db-gate`. The kernel wakes the next writer as soon as the lock is free. SQLite on its own retries after sleeping for 1 ms or more, which is longer than most writes take. The gate only decides who waits where. SQLite still takes its own lock, so a missing or ignored gate costs speed, not correctness. A writer waits up to 5 seconds for the gate and up to 5 seconds for SQLite. Idle workers only read the queue until a job is due.
 
 The `attempts` table keeps the worker, times and outcome of every attempt. The programs never read it back. It is there to query with any SQLite client after a `--data` run.
 
@@ -67,7 +67,7 @@ Workers run in their own process group, so Ctrl-C reaches only the coordinator. 
 | preparing | `workload.json` with `"preparing": true` | is finished, unless a job already ran |
 | ready | `workload.json`, `queue.db` and `ledger.db` | is checked, then resumed |
 
-The record is written to a draft, synced and renamed. It becomes ready only after every job is committed to `queue.db`. From then on, databases are opened but never created. A resume checks that both files pass SQLite's integrity check, hold the same workload and agree with each other. If a check fails, the batch stops, names the problem and changes nothing. Files that belong to a data directory cannot be the target of `--trace`, under any path or link.
+The record is written to a draft, synced and renamed. It becomes ready only after every job is committed to `queue.db`. From then on, databases are opened but never created. A resume checks that both files pass SQLite's integrity check, hold the same workload and agree with each other. If a check fails, the batch stops, names the problem and changes no records. State must be regular files inside the directory, not links, and `--trace` cannot replace it under any path.
 
 ## Time
 

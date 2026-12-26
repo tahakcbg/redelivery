@@ -202,7 +202,7 @@ func (p *pool) work(ctx context.Context) error {
 	workers, stop := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer stop(nil)
 	release := context.AfterFunc(ctx, func() {
-		grace := time.NewTimer(p.batch.requestTimeout() + busyTimeout)
+		grace := time.NewTimer(p.batch.requestTimeout() + 2*busyTimeout)
 		defer grace.Stop()
 		select {
 		case <-workers.Done():

@@ -62,7 +62,7 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Workers stop when the coordinator disappears | `TestWorkerStopsWhenCoordinatorDisappears` |
 | Broken, failing and hung workers end the run with their error | `TestBrokenWorkersFailTheScenario`, `TestCancellationStopsAHungScenarioWorker`, `TestWorkerThatCannotStartFailsTheBatch` |
 | A data directory has one user and one workload | `TestDataDirectoryIsExclusive`, `TestDataDirectoryRejectsOtherWorkloads`, `TestOnlyOneBatchPreparesAWorkspace` |
-| Missing, empty, damaged or contradicting state is refused and left as it was | `TestDamagedWorkspacesAreRefusedUnchanged`, `TestInaccessibleStateIsRefusedAndKept` |
+| Missing, empty, damaged or contradicting state is refused, and its records are kept | `TestDamagedWorkspacesAreRefusedUnchanged`, `TestInaccessibleStateIsRefusedAndKept` |
 | An interrupted preparation is finished | `TestInterruptedPreparationIsFinished`, `TestEmptyWorkloadRecordStartsANewBatch` |
 | A trace cannot replace batch state under any path or link | `TestTraceNeverReplacesBatchState`, `TestTraceIsWrittenThroughALink` |
 | Limits are enforced, and a seed fixes the workload | `TestBatchLimits`, `TestSeedFixesWorkload` |

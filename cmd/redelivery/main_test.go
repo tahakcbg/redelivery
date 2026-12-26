@@ -326,6 +326,16 @@ func TestTraceNeverReplacesBatchState(t *testing.T) {
 	}
 }
 
+func TestTraceCannotTakeThePlaceOfAPolicyDirectory(t *testing.T) {
+	for _, policy := range []string{"keyed", "unkeyed"} {
+		data := t.TempDir()
+		p, code := execute(t, "batch", "--jobs", "1", "--policy", "unkeyed", "--data", data, "--trace", filepath.Join(data, policy))
+		if code != 2 || !strings.Contains(p.stderr.String(), "batches keep their state there") || p.stdout.Len() > 0 {
+			t.Errorf("%s: exit %d with %q, want 2 before running", policy, code, p.stderr.String())
+		}
+	}
+}
+
 func TestTraceIsWrittenThroughALink(t *testing.T) {
 	directory := t.TempDir()
 	target, link := filepath.Join(directory, "target.json"), filepath.Join(directory, "link.json")

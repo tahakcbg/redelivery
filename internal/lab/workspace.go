@@ -66,6 +66,9 @@ func (w *workspace) enter() error {
 	if err := syscall.Flock(int(w.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("%s is in use by another batch: %w", w.directory, err)
 	}
+	if err := w.requireRegularFiles(); err != nil {
+		return err
+	}
 	stored, err := readManifest(filepath.Join(w.directory, manifestName))
 	if err != nil {
 		return w.refuse("%w", err)
@@ -101,6 +104,22 @@ func (w *workspace) prepare() error {
 	return w.record(draft)
 }
 
+// requireRegularFiles keeps all state inside the directory. A link would let
+// something outside it, such as a saved trace, replace a database.
+func (w *workspace) requireRegularFiles() error {
+	for _, name := range append([]string{manifestName, draftName}, stateFiles...) {
+		info, err := os.Lstat(filepath.Join(w.directory, name))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return fmt.Errorf("inspect data directory: %w", err)
+		case !info.Mode().IsRegular():
+			return w.refuse("%s is not a regular file", name)
+		}
+	}
+	return nil
+}
+
 func (w *workspace) requireDatabases() error {
 	for _, name := range databases {
 		info, err := os.Stat(filepath.Join(w.directory, name))
@@ -109,8 +128,6 @@ func (w *workspace) requireDatabases() error {
 			return w.refuse("%s is missing", name)
 		case err != nil:
 			return fmt.Errorf("inspect data directory: %w", err)
-		case !info.Mode().IsRegular():
-			return w.refuse("%s is not a regular file", name)
 		case info.Size() == 0:
 			return w.refuse("%s is empty", name)
 		}
@@ -150,7 +167,7 @@ func (w *workspace) record(content manifest) error {
 }
 
 func (w *workspace) refuse(reason string, details ...any) error {
-	return fmt.Errorf("cannot use %s: %w; its data was left as it is. Repair it or choose another directory",
+	return fmt.Errorf("cannot use %s: %w; its records were not changed. Repair it or choose another directory",
 		w.directory, fmt.Errorf(reason, details...))
 }
 
@@ -177,16 +194,20 @@ func readManifest(path string) (content []byte, err error) {
 // HoldsState reports whether writing to path would replace a file of a batch
 // workspace, either under root or in any directory that already has a database.
 func HoldsState(path, root string) (bool, error) {
-	name := filepath.Base(path)
+	name, directory := filepath.Base(path), filepath.Dir(path)
+	parent, err := os.Stat(directory)
+	if err != nil {
+		return false, err
+	}
+	if holder, err := os.Stat(root); err == nil && os.SameFile(parent, holder) && slices.ContainsFunc(trace.Policies, func(policy trace.Policy) bool {
+		return strings.EqualFold(string(policy), name)
+	}) {
+		return true, nil
+	}
 	if !slices.ContainsFunc(append([]string{manifestName, draftName}, stateFiles...), func(reserved string) bool {
 		return strings.EqualFold(reserved, name)
 	}) {
 		return false, nil
-	}
-	directory := filepath.Dir(path)
-	parent, err := os.Stat(directory)
-	if err != nil {
-		return false, err
 	}
 	for _, policy := range trace.Policies {
 		if workspace, err := os.Stat(filepath.Join(root, string(policy))); err == nil && root != "" && os.SameFile(parent, workspace) {

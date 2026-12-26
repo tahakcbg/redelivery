@@ -85,6 +85,12 @@ func TestDamagedWorkspacesAreRefusedUnchanged(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "queue.db is not a regular file"},
+		"ledger is a link": {func(t *testing.T, d string) {
+			outside := filepath.Join(t.TempDir(), "ledger.db")
+			if err := errors.Join(os.Rename(filepath.Join(d, "ledger.db"), outside), os.Symlink(outside, filepath.Join(d, "ledger.db"))); err != nil {
+				t.Fatal(err)
+			}
+		}, "ledger.db is not a regular file"},
 		"stores swapped": {func(t *testing.T, d string) {
 			queue, ledger, held := filepath.Join(d, "queue.db"), filepath.Join(d, "ledger.db"), filepath.Join(d, "held")
 			if err := errors.Join(os.Rename(queue, held), os.Rename(ledger, queue), os.Rename(held, ledger)); err != nil {
