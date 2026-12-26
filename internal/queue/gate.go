@@ -16,10 +16,15 @@ const GateSuffix = "-gate"
 // A gate lets writers of one queue wait in the kernel, which wakes the next one
 // at once. SQLite would retry after sleeping for 1 ms or more, longer than most
 // writes take. SQLite still takes its own lock, so the gate only affects speed.
+//
+// The kernel lock belongs to the open file, so any goroutine of this process
+// could release it for another. Only the holder of turn may touch it, and an
+// abandoned wait keeps its turn until the kernel has answered.
 type gate struct {
 	file    *os.File
 	handle  syscall.RawConn
 	timeout time.Duration
+	turn    chan struct{}
 }
 
 func openGate(path string, timeout time.Duration) (*gate, error) {
@@ -31,31 +36,62 @@ func openGate(path string, timeout time.Duration) (*gate, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open write gate: %w", err), file.Close())
 	}
-	return &gate{file: file, handle: handle, timeout: timeout}, nil
+	return &gate{file: file, handle: handle, timeout: timeout, turn: make(chan struct{}, 1)}, nil
 }
 
 func (g *gate) enter(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	expired := time.NewTimer(g.timeout)
+	defer expired.Stop()
+	if err := g.takeTurn(ctx, expired.C); err != nil {
+		return err
+	}
 	err := g.lock(syscall.LOCK_NB)
 	if !errors.Is(err, syscall.EWOULDBLOCK) {
-		return err
+		return g.settle(err)
 	}
 	entered := make(chan error, 1)
 	go func() { entered <- g.lock(0) }()
-	expired := time.NewTimer(g.timeout)
-	defer expired.Stop()
 	select {
 	case err := <-entered:
-		return err
+		return g.settle(err)
 	case <-expired.C:
 		err = sqlite.ErrBusy
 	case <-ctx.Done():
 		err = ctx.Err()
 	}
 	go func() {
-		if <-entered == nil {
+		if g.settle(<-entered) == nil {
 			g.leave()
 		}
 	}()
+	return err
+}
+
+// takeTurn tries once before it waits, so a timeout that has already passed
+// refuses only a turn that is taken.
+func (g *gate) takeTurn(ctx context.Context, expired <-chan time.Time) error {
+	select {
+	case g.turn <- struct{}{}:
+		return nil
+	default:
+	}
+	select {
+	case g.turn <- struct{}{}:
+		return nil
+	case <-expired:
+		return sqlite.ErrBusy
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g *gate) settle(err error) error {
+	if err != nil {
+		<-g.turn
+	}
 	return err
 }
 
@@ -78,6 +114,7 @@ func (g *gate) lock(mode int) error {
 // closing it has already released the lock.
 func (g *gate) leave() {
 	_ = g.handle.Control(func(fd uintptr) { _ = syscall.Flock(int(fd), syscall.LOCK_UN) })
+	<-g.turn
 }
 
 func (g *gate) close() error {

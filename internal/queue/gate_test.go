@@ -60,3 +60,31 @@ func TestAbandonedWaitAtTheGateBlocksNobody(t *testing.T) {
 	mustClaim(t, patient, epoch)
 	mustClaim(t, impatient, epoch)
 }
+
+func TestExpiredOperationLeavesTheCurrentWriterItsGate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "queue.db")
+	q := open(t, path)
+	defer closeQueue(t, q)
+	enqueue(t, q, 1, "a")
+	probe, err := os.Open(path + queue.GateSuffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, found, err := q.Claim(t.Context(), "worker", func() time.Time {
+		expiring, cancel := context.WithTimeout(t.Context(), 5*time.Millisecond)
+		defer cancel()
+		if _, _, err := q.Claim(expiring, "worker", at(epoch), lease); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error = %v, want context.DeadlineExceeded", err)
+		}
+		if err := syscall.Flock(int(probe.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+			t.Errorf("probe: %v, want the gate to be held", err)
+		}
+		return epoch
+	}, lease)
+	if err != nil || !found {
+		t.Errorf("claim: found %t, %v", found, err)
+	}
+	if err := probe.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
