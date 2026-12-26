@@ -11,10 +11,11 @@ import {
   leaseSpans,
   ledgerEntries,
   workSpans,
+  type Column,
   type Comparison,
 } from './model';
 import { formatDuration, stateLedger, stateObservation } from './copy';
-import { parseTrace, type Kind, type TraceEvent } from './trace';
+import { parseTrace, type Kind, type Run, type TraceEvent } from './trace';
 
 const demo = parseTrace(
   readFileSync(new URL('../../../examples/demo.json', import.meta.url), 'utf8'),
@@ -138,6 +139,79 @@ describe('spans', () => {
     const [first, second] = workSpans(columns, 'left');
     expect(columns[first?.to ?? -1]?.left?.kind).toBe('killed');
     expect(second?.row).toBe(0);
+  });
+});
+
+describe('leases in recorded batches', () => {
+  const load = (name: string) =>
+    parseTrace(readFileSync(new URL(`../../tests/fixtures/${name}.json`, import.meta.url), 'utf8'));
+  const single = (run: Run, job: string) =>
+    alignEvents(
+      run.events.filter((event) => event.job === job),
+      [],
+    );
+  const kindAt = (columns: Column[], index: number | undefined) => columns[index ?? -1]?.left?.kind;
+
+  it.each(
+    load('batch').runs.flatMap((run) => run.jobs.map((job) => [run.policy, job, run] as const)),
+  )('gives a job in the %s run one lease at a time', (_, job, run) => {
+    const columns = single(run, job.id);
+    const leases = leaseSpans(columns, 'left');
+    expect(leases.map(({ attempt }) => attempt)).toEqual([1, 2]);
+    const [first, second] = leases;
+    if (!first || !second) return;
+    expect(first.to).toBeLessThanOrEqual(second.from);
+    expect(kindAt(columns, second.to)).toBe('acknowledged');
+    expect(leases.map(({ row }) => row)).toEqual([0, 0]);
+    const killed = job.fault === 'crash-before-send' || job.fault === 'crash-before-ack';
+    expect(kindAt(columns, first.knownTo)).toBe(killed ? 'killed' : 'released');
+    expect(kindAt(columns, first.to)).toBe(killed ? 'claimed' : 'released');
+  });
+
+  it('ends the worker, but not its lease, when the worker is killed', () => {
+    const [run] = load('batch').runs;
+    if (!run) throw new Error('fixture has no runs');
+    const columns = single(run, 'req-00005');
+    const [lease] = leaseSpans(columns, 'left');
+    const [work] = workSpans(columns, 'left');
+    expect(kindAt(columns, work?.to)).toBe('killed');
+    expect(lease?.to).toBeGreaterThan(work?.to ?? Infinity);
+  });
+
+  it('keeps leases apart when two runs are aligned', () => {
+    const { runs } = load('batch');
+    const [left, right] = runs.map((run) => run.events.filter(({ job }) => job === 'req-00005'));
+    const columns = alignEvents(left ?? [], right ?? []);
+    for (const side of ['left', 'right'] as const) {
+      const [first, second] = leaseSpans(columns, side);
+      expect(first?.to).toBe(second?.from);
+    }
+  });
+
+  it('leaves the lease of a killed worker open when the run was interrupted', () => {
+    const [run] = load('interrupted').runs;
+    if (!run) throw new Error('fixture has no runs');
+    const columns = single(run, 'req-00005');
+    const last = columns.length - 1;
+    expect(leaseSpans(columns, 'left')).toEqual([
+      { attempt: 1, from: 1, to: last, knownTo: last, row: 0 },
+    ]);
+  });
+
+  it('starts a resumed trace at the first lease it recorded', () => {
+    const [run] = load('resumed').runs;
+    if (!run) throw new Error('fixture has no runs');
+    const columns = single(run, 'req-00005');
+    expect(leaseSpans(columns, 'left')).toEqual([
+      { attempt: 2, from: 0, to: 6, knownTo: 6, row: 0 },
+    ]);
+  });
+
+  it('prefers a recorded expiry to the next claim', () => {
+    const columns = columnsOf(comparison('fault.overlap'));
+    const [first] = leaseSpans(columns, 'left');
+    expect(kindAt(columns, first?.to)).toBe('lease_expired');
+    expect(first?.knownTo).toBe(first?.to);
   });
 });
 

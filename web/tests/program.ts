@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 
 const binary = fileURLToPath(new URL('../../bin/redelivery', import.meta.url));
 export const demoTrace = fileURLToPath(new URL('../../examples/demo.json', import.meta.url));
+export const fixture = (name: string) =>
+  fileURLToPath(new URL(`fixtures/${name}.json`, import.meta.url));
 
 export const run = (...args: string[]) => promisify(execFile)(binary, args);
 

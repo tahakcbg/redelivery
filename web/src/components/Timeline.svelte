@@ -1,7 +1,7 @@
 <script lang="ts">
   import { EVENT_COPY } from '../lib/copy';
   import type { Inspector } from '../lib/inspector.svelte';
-  import type { Column, Comparison } from '../lib/model';
+  import { leaseSpans, type Column, type Comparison } from '../lib/model';
   import { LANE_BY_KIND } from '../lib/trace';
   import Track from './Track.svelte';
 
@@ -14,6 +14,14 @@
   let scroller = $state<HTMLElement>();
   const columnWidth = $derived(
     Math.max(MIN_COLUMN_WIDTH, (available - LABEL_WIDTH) / Math.max(1, inspector.columns.length)),
+  );
+
+  const unrecordedEnd = $derived(
+    (['left', 'right'] as const).some((side) =>
+      leaseSpans(inspector.columns, side).some(
+        (span) => span.knownTo < span.to && span.to <= inspector.step,
+      ),
+    ),
   );
 
   $effect(() => {
@@ -87,6 +95,9 @@
     Columns are ordered steps. Times are elapsed since each run's first event for this job.
   {:else}
     Columns are ordered steps. Times are elapsed since the job was queued.
+  {/if}
+  {#if unrecordedEnd}
+    A dotted lease ended before the next claim, but this run did not record when.
   {/if}
 </p>
 

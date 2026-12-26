@@ -45,6 +45,10 @@ export interface Span {
   row: number;
 }
 
+export interface LeaseSpan extends Span {
+  knownTo: number;
+}
+
 export interface Overview {
   buckets: number;
   peak: number;
@@ -194,29 +198,50 @@ export function ledgerEntries(events: TraceEvent[]): number | null {
   return events[0]?.kind === 'enqueued' ? 0 : null;
 }
 
-export function leaseSpans(columns: Column[], side: SideName): Span[] {
-  return attemptSpans(columns, side, LEASE_ENDS);
-}
-
-export function workSpans(columns: Column[], side: SideName): Span[] {
-  return attemptSpans(columns, side, WORK_ENDS);
-}
-
-function attemptSpans(columns: Column[], side: SideName, ends: readonly Kind[]): Span[] {
-  const spans: Span[] = [];
+export function leaseSpans(columns: Column[], side: SideName): LeaseSpan[] {
+  const spans: LeaseSpan[] = [];
+  let held: LeaseSpan | undefined;
+  let latest = 0;
   columns.forEach((column, index) => {
     const event = column[side];
     if (!event) return;
     if (event.kind === 'claimed') {
-      const occupied = new Set(
-        spans.filter((span) => span.to === columns.length - 1).map((span) => span.row),
-      );
+      // The queue grants a claim only after the previous lease has ended, even
+      // when no event recorded that end. Its exact time is unknown.
+      if (held) {
+        held.to = index;
+        held.knownTo = latest;
+      }
+      const last = columns.length - 1;
+      held = { attempt: event.attempt, from: index, to: last, knownTo: last, row: 0 };
+      spans.push(held);
+    } else if (held?.attempt === event.attempt && LEASE_ENDS.includes(event.kind)) {
+      held.to = index;
+      held.knownTo = index;
+      held = undefined;
+    }
+    latest = index;
+  });
+  return spans;
+}
+
+export function workSpans(columns: Column[], side: SideName): Span[] {
+  const spans: Span[] = [];
+  const active = new Map<number, Span>();
+  columns.forEach((column, index) => {
+    const event = column[side];
+    if (!event) return;
+    if (event.kind === 'claimed') {
+      const occupied = new Set([...active.values()].map((span) => span.row));
       let row = 0;
       while (occupied.has(row)) row++;
-      spans.push({ attempt: event.attempt, from: index, to: columns.length - 1, row });
-    } else if (ends.includes(event.kind)) {
-      const span = spans.find(({ attempt }) => attempt === event.attempt);
-      if (span?.to === columns.length - 1) span.to = index;
+      const span = { attempt: event.attempt, from: index, to: columns.length - 1, row };
+      active.set(event.attempt, span);
+      spans.push(span);
+    } else if (WORK_ENDS.includes(event.kind)) {
+      const span = active.get(event.attempt);
+      if (span) span.to = index;
+      active.delete(event.attempt);
     }
   });
   return spans;

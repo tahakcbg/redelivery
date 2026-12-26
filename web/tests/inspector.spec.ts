@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { demoTrace, expect, run, test } from './program';
+import { demoTrace, expect, fixture, run, test } from './program';
 
 const reveal = (page: Page) => page.getByRole('button', { name: 'Reveal receiver' }).click();
 const statement = (page: Page) => page.getByRole('heading', { level: 1 });
@@ -249,6 +249,37 @@ test('a failed open keeps the current trace', async ({ page, serve }) => {
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(position(page)).toHaveText('7 of 15');
 });
+
+for (const [name, tracks] of [
+  ['batch', 2],
+  ['resumed', 1],
+] as const) {
+  test(`a new claim ends the previous lease in the ${name} fixture`, async ({ page, serve }) => {
+    await serve('inspect', fixture(name));
+    await page
+      .getByRole('button', { name: /req-00005/ })
+      .first()
+      .click();
+    await page.getByRole('slider', { name: 'Step' }).press('End');
+    const runs = page.getByRole('region', { name: /^Run [AB]: / });
+    await expect(runs).toHaveCount(tracks);
+    for (const track of await runs.all()) {
+      const boxes = await track
+        .locator('rect.lease')
+        .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().toJSON() as DOMRect));
+      expect(boxes).toHaveLength(name === 'batch' ? 2 : 1);
+      const [first, second] = boxes;
+      if (first && second) {
+        expect(first.right).toBeLessThan(second.left);
+        expect(first.top).toBe(second.top);
+      }
+      await expect(track.locator('.unrecorded')).toHaveCount(name === 'batch' ? 1 : 0);
+    }
+    await expect(page.getByText('A dotted lease ended before the next claim')).toHaveCount(
+      name === 'batch' ? 1 : 0,
+    );
+  });
+}
 
 for (const [name, width, height] of [
   ['phone', 360, 740],

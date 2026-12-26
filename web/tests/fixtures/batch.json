@@ -1,0 +1,1479 @@
+{
+  "format": "redelivery-trace",
+  "version": 1,
+  "environment": {
+    "tool": "redelivery v0.0.0-20261226111108-50b978694675",
+    "go": "go1.27.5",
+    "sqlite": "3.54.1",
+    "os": "darwin",
+    "arch": "arm64"
+  },
+  "runs": [
+    {
+      "id": "batch.unkeyed",
+      "policy": "unkeyed",
+      "clock": "wall",
+      "status": "complete",
+      "resumed": false,
+      "workload": {
+        "seed": 1,
+        "jobs": 6,
+        "workers": 2,
+        "fault_rate": 1,
+        "max_attempts": 5,
+        "lease_us": 1000000,
+        "retry_delay_us": 100000,
+        "request_timeout_us": 500000
+      },
+      "wall_us": 1055692,
+      "jobs": [
+        {
+          "id": "req-00001",
+          "units": 6,
+          "fault": "close-after-write",
+          "state": "done",
+          "attempts": 2,
+          "entries": 2,
+          "recorded_units": 12
+        },
+        {
+          "id": "req-00002",
+          "units": 1,
+          "fault": "crash-before-send",
+          "state": "done",
+          "attempts": 2,
+          "entries": 1,
+          "recorded_units": 1
+        },
+        {
+          "id": "req-00003",
+          "units": 8,
+          "fault": "close-before-write",
+          "state": "done",
+          "attempts": 2,
+          "entries": 1,
+          "recorded_units": 8
+        },
+        {
+          "id": "req-00004",
+          "units": 2,
+          "fault": "close-after-write",
+          "state": "done",
+          "attempts": 2,
+          "entries": 2,
+          "recorded_units": 4
+        },
+        {
+          "id": "req-00005",
+          "units": 9,
+          "fault": "crash-before-ack",
+          "state": "done",
+          "attempts": 2,
+          "entries": 2,
+          "recorded_units": 18
+        },
+        {
+          "id": "req-00006",
+          "units": 3,
+          "fault": "close-after-write",
+          "state": "done",
+          "attempts": 2,
+          "entries": 2,
+          "recorded_units": 6
+        }
+      ],
+      "events": [
+        { "seq": 1, "at_us": 3518, "kind": "enqueued", "job": "req-00001", "attempt": 0 },
+        { "seq": 2, "at_us": 3518, "kind": "enqueued", "job": "req-00002", "attempt": 0 },
+        { "seq": 3, "at_us": 3518, "kind": "enqueued", "job": "req-00003", "attempt": 0 },
+        { "seq": 4, "at_us": 3518, "kind": "enqueued", "job": "req-00004", "attempt": 0 },
+        { "seq": 5, "at_us": 3518, "kind": "enqueued", "job": "req-00005", "attempt": 0 },
+        { "seq": 6, "at_us": 3519, "kind": "enqueued", "job": "req-00006", "attempt": 0 },
+        {
+          "seq": 7,
+          "at_us": 18877,
+          "kind": "claimed",
+          "job": "req-00001",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "lock_wait_us": 8
+        },
+        {
+          "seq": 8,
+          "at_us": 18909,
+          "kind": "sent",
+          "job": "req-00001",
+          "attempt": 1,
+          "worker": "worker-2.1"
+        },
+        { "seq": 9, "at_us": 19561, "kind": "received", "job": "req-00001", "attempt": 1 },
+        {
+          "seq": 10,
+          "at_us": 19686,
+          "kind": "recorded",
+          "job": "req-00001",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 11,
+          "at_us": 19686,
+          "kind": "connection_closed",
+          "job": "req-00001",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 12,
+          "at_us": 19766,
+          "kind": "request_failed",
+          "job": "req-00001",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "outcome": "connection_closed",
+          "detail": "connection closed before a response"
+        },
+        {
+          "seq": 13,
+          "at_us": 20041,
+          "kind": "claimed",
+          "job": "req-00002",
+          "attempt": 1,
+          "worker": "worker-1.1",
+          "lock_wait_us": 1102
+        },
+        {
+          "seq": 14,
+          "at_us": 20446,
+          "kind": "killed",
+          "job": "req-00002",
+          "attempt": 1,
+          "worker": "worker-1.1",
+          "detail": "SIGKILL"
+        },
+        {
+          "seq": 15,
+          "at_us": 21194,
+          "kind": "released",
+          "job": "req-00001",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "detail": "retry scheduled",
+          "lock_wait_us": 1171
+        },
+        {
+          "seq": 16,
+          "at_us": 21409,
+          "kind": "claimed",
+          "job": "req-00003",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "lock_wait_us": 8
+        },
+        {
+          "seq": 17,
+          "at_us": 21421,
+          "kind": "sent",
+          "job": "req-00003",
+          "attempt": 1,
+          "worker": "worker-2.1"
+        },
+        { "seq": 18, "at_us": 22003, "kind": "received", "job": "req-00003", "attempt": 1 },
+        {
+          "seq": 19,
+          "at_us": 22004,
+          "kind": "connection_closed",
+          "job": "req-00003",
+          "attempt": 1
+        },
+        {
+          "seq": 20,
+          "at_us": 22075,
+          "kind": "request_failed",
+          "job": "req-00003",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "outcome": "connection_closed",
+          "detail": "connection closed before a response"
+        },
+        {
+          "seq": 21,
+          "at_us": 22258,
+          "kind": "released",
+          "job": "req-00003",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "detail": "retry scheduled",
+          "lock_wait_us": 12
+        },
+        {
+          "seq": 22,
+          "at_us": 22431,
+          "kind": "claimed",
+          "job": "req-00004",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "lock_wait_us": 8
+        },
+        {
+          "seq": 23,
+          "at_us": 22443,
+          "kind": "sent",
+          "job": "req-00004",
+          "attempt": 1,
+          "worker": "worker-2.1"
+        },
+        { "seq": 24, "at_us": 22681, "kind": "received", "job": "req-00004", "attempt": 1 },
+        {
+          "seq": 25,
+          "at_us": 22787,
+          "kind": "recorded",
+          "job": "req-00004",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 26,
+          "at_us": 22787,
+          "kind": "connection_closed",
+          "job": "req-00004",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 27,
+          "at_us": 22837,
+          "kind": "request_failed",
+          "job": "req-00004",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "outcome": "connection_closed",
+          "detail": "connection closed before a response"
+        },
+        {
+          "seq": 28,
+          "at_us": 22978,
+          "kind": "released",
+          "job": "req-00004",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "detail": "retry scheduled",
+          "lock_wait_us": 7
+        },
+        {
+          "seq": 29,
+          "at_us": 23199,
+          "kind": "claimed",
+          "job": "req-00005",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "lock_wait_us": 7
+        },
+        {
+          "seq": 30,
+          "at_us": 23208,
+          "kind": "sent",
+          "job": "req-00005",
+          "attempt": 1,
+          "worker": "worker-2.1"
+        },
+        { "seq": 31, "at_us": 23415, "kind": "received", "job": "req-00005", "attempt": 1 },
+        {
+          "seq": 32,
+          "at_us": 23536,
+          "kind": "recorded",
+          "job": "req-00005",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 33,
+          "at_us": 23536,
+          "kind": "replied",
+          "job": "req-00005",
+          "attempt": 1,
+          "outcome": "200",
+          "entries": 1
+        },
+        {
+          "seq": 34,
+          "at_us": 23630,
+          "kind": "responded",
+          "job": "req-00005",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        {
+          "seq": 35,
+          "at_us": 24128,
+          "kind": "killed",
+          "job": "req-00005",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "detail": "SIGKILL"
+        },
+        {
+          "seq": 36,
+          "at_us": 25806,
+          "kind": "claimed",
+          "job": "req-00006",
+          "attempt": 1,
+          "worker": "worker-1.2",
+          "lock_wait_us": 6
+        },
+        {
+          "seq": 37,
+          "at_us": 25822,
+          "kind": "sent",
+          "job": "req-00006",
+          "attempt": 1,
+          "worker": "worker-1.2"
+        },
+        { "seq": 38, "at_us": 26132, "kind": "received", "job": "req-00006", "attempt": 1 },
+        {
+          "seq": 39,
+          "at_us": 26227,
+          "kind": "recorded",
+          "job": "req-00006",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 40,
+          "at_us": 26227,
+          "kind": "connection_closed",
+          "job": "req-00006",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 41,
+          "at_us": 26283,
+          "kind": "request_failed",
+          "job": "req-00006",
+          "attempt": 1,
+          "worker": "worker-1.2",
+          "outcome": "connection_closed",
+          "detail": "connection closed before a response"
+        },
+        {
+          "seq": 42,
+          "at_us": 26472,
+          "kind": "released",
+          "job": "req-00006",
+          "attempt": 1,
+          "worker": "worker-1.2",
+          "detail": "retry scheduled",
+          "lock_wait_us": 10
+        },
+        {
+          "seq": 43,
+          "at_us": 122948,
+          "kind": "claimed",
+          "job": "req-00001",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 104
+        },
+        {
+          "seq": 44,
+          "at_us": 122963,
+          "kind": "sent",
+          "job": "req-00001",
+          "attempt": 2,
+          "worker": "worker-2.2"
+        },
+        {
+          "seq": 45,
+          "at_us": 123473,
+          "kind": "received",
+          "job": "req-00001",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 46,
+          "at_us": 123521,
+          "kind": "claimed",
+          "job": "req-00003",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 1122
+        },
+        {
+          "seq": 47,
+          "at_us": 123598,
+          "kind": "sent",
+          "job": "req-00003",
+          "attempt": 2,
+          "worker": "worker-1.2"
+        },
+        {
+          "seq": 48,
+          "at_us": 123630,
+          "kind": "recorded",
+          "job": "req-00001",
+          "attempt": 2,
+          "entries": 2
+        },
+        {
+          "seq": 49,
+          "at_us": 123630,
+          "kind": "replied",
+          "job": "req-00001",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 2
+        },
+        {
+          "seq": 50,
+          "at_us": 123767,
+          "kind": "responded",
+          "job": "req-00001",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        { "seq": 51, "at_us": 123947, "kind": "received", "job": "req-00003", "attempt": 2 },
+        {
+          "seq": 52,
+          "at_us": 124043,
+          "kind": "acknowledged",
+          "job": "req-00001",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 21
+        },
+        {
+          "seq": 53,
+          "at_us": 124091,
+          "kind": "recorded",
+          "job": "req-00003",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 54,
+          "at_us": 124091,
+          "kind": "replied",
+          "job": "req-00003",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 1
+        },
+        {
+          "seq": 55,
+          "at_us": 124223,
+          "kind": "responded",
+          "job": "req-00003",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        {
+          "seq": 56,
+          "at_us": 124396,
+          "kind": "claimed",
+          "job": "req-00004",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 28
+        },
+        {
+          "seq": 57,
+          "at_us": 124413,
+          "kind": "sent",
+          "job": "req-00004",
+          "attempt": 2,
+          "worker": "worker-2.2"
+        },
+        {
+          "seq": 58,
+          "at_us": 124782,
+          "kind": "received",
+          "job": "req-00004",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 59,
+          "at_us": 124907,
+          "kind": "recorded",
+          "job": "req-00004",
+          "attempt": 2,
+          "entries": 2
+        },
+        {
+          "seq": 60,
+          "at_us": 124907,
+          "kind": "replied",
+          "job": "req-00004",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 2
+        },
+        {
+          "seq": 61,
+          "at_us": 125047,
+          "kind": "responded",
+          "job": "req-00004",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        {
+          "seq": 62,
+          "at_us": 125271,
+          "kind": "acknowledged",
+          "job": "req-00004",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 9
+        },
+        {
+          "seq": 63,
+          "at_us": 126720,
+          "kind": "claimed",
+          "job": "req-00006",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 21
+        },
+        {
+          "seq": 64,
+          "at_us": 126734,
+          "kind": "sent",
+          "job": "req-00006",
+          "attempt": 2,
+          "worker": "worker-2.2"
+        },
+        {
+          "seq": 65,
+          "at_us": 127043,
+          "kind": "received",
+          "job": "req-00006",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 66,
+          "at_us": 127169,
+          "kind": "recorded",
+          "job": "req-00006",
+          "attempt": 2,
+          "entries": 2
+        },
+        {
+          "seq": 67,
+          "at_us": 127169,
+          "kind": "replied",
+          "job": "req-00006",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 2
+        },
+        {
+          "seq": 68,
+          "at_us": 127248,
+          "kind": "responded",
+          "job": "req-00006",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        {
+          "seq": 69,
+          "at_us": 127471,
+          "kind": "acknowledged",
+          "job": "req-00006",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 18
+        },
+        {
+          "seq": 70,
+          "at_us": 133451,
+          "kind": "acknowledged",
+          "job": "req-00003",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 8976
+        },
+        {
+          "seq": 71,
+          "at_us": 1023243,
+          "kind": "claimed",
+          "job": "req-00002",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 3697
+        },
+        {
+          "seq": 72,
+          "at_us": 1023301,
+          "kind": "sent",
+          "job": "req-00002",
+          "attempt": 2,
+          "worker": "worker-2.2"
+        },
+        { "seq": 73, "at_us": 1024982, "kind": "received", "job": "req-00002", "attempt": 2 },
+        {
+          "seq": 74,
+          "at_us": 1025615,
+          "kind": "recorded",
+          "job": "req-00002",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 75,
+          "at_us": 1025616,
+          "kind": "replied",
+          "job": "req-00002",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 1
+        },
+        {
+          "seq": 76,
+          "at_us": 1025684,
+          "kind": "claimed",
+          "job": "req-00005",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 7148
+        },
+        {
+          "seq": 77,
+          "at_us": 1025712,
+          "kind": "sent",
+          "job": "req-00005",
+          "attempt": 2,
+          "worker": "worker-1.2"
+        },
+        {
+          "seq": 78,
+          "at_us": 1025871,
+          "kind": "responded",
+          "job": "req-00002",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        {
+          "seq": 79,
+          "at_us": 1026375,
+          "kind": "received",
+          "job": "req-00005",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 80,
+          "at_us": 1026535,
+          "kind": "acknowledged",
+          "job": "req-00002",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 68
+        },
+        {
+          "seq": 81,
+          "at_us": 1026701,
+          "kind": "recorded",
+          "job": "req-00005",
+          "attempt": 2,
+          "entries": 2
+        },
+        {
+          "seq": 82,
+          "at_us": 1026701,
+          "kind": "replied",
+          "job": "req-00005",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 2
+        },
+        {
+          "seq": 83,
+          "at_us": 1026899,
+          "kind": "responded",
+          "job": "req-00005",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        {
+          "seq": 84,
+          "at_us": 1027481,
+          "kind": "acknowledged",
+          "job": "req-00005",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 37
+        }
+      ],
+      "summary": {
+        "done": 6,
+        "dead": 0,
+        "open": 0,
+        "attempts": 12,
+        "retries": 6,
+        "requests": 11,
+        "stale_acks": 0,
+        "entries": 10,
+        "missing_jobs": 0,
+        "duplicated_jobs": 4,
+        "extra_entries": 4,
+        "wrong_unit_jobs": 0,
+        "jobs_per_second": 5.683475862278012,
+        "latency_samples": 6,
+        "latency_p50_us": 105166,
+        "latency_p95_us": 1006494,
+        "queue_lock_wait_us": 23588,
+        "queue_lock_wait_p95_us": 7148
+      }
+    },
+    {
+      "id": "batch.keyed",
+      "policy": "keyed",
+      "clock": "wall",
+      "status": "complete",
+      "resumed": false,
+      "workload": {
+        "seed": 1,
+        "jobs": 6,
+        "workers": 2,
+        "fault_rate": 1,
+        "max_attempts": 5,
+        "lease_us": 1000000,
+        "retry_delay_us": 100000,
+        "request_timeout_us": 500000
+      },
+      "wall_us": 1066154,
+      "jobs": [
+        {
+          "id": "req-00001",
+          "units": 6,
+          "fault": "close-after-write",
+          "state": "done",
+          "attempts": 2,
+          "entries": 1,
+          "recorded_units": 6
+        },
+        {
+          "id": "req-00002",
+          "units": 1,
+          "fault": "crash-before-send",
+          "state": "done",
+          "attempts": 2,
+          "entries": 1,
+          "recorded_units": 1
+        },
+        {
+          "id": "req-00003",
+          "units": 8,
+          "fault": "close-before-write",
+          "state": "done",
+          "attempts": 2,
+          "entries": 1,
+          "recorded_units": 8
+        },
+        {
+          "id": "req-00004",
+          "units": 2,
+          "fault": "close-after-write",
+          "state": "done",
+          "attempts": 2,
+          "entries": 1,
+          "recorded_units": 2
+        },
+        {
+          "id": "req-00005",
+          "units": 9,
+          "fault": "crash-before-ack",
+          "state": "done",
+          "attempts": 2,
+          "entries": 1,
+          "recorded_units": 9
+        },
+        {
+          "id": "req-00006",
+          "units": 3,
+          "fault": "close-after-write",
+          "state": "done",
+          "attempts": 2,
+          "entries": 1,
+          "recorded_units": 3
+        }
+      ],
+      "events": [
+        { "seq": 1, "at_us": 7420, "kind": "enqueued", "job": "req-00001", "attempt": 0 },
+        { "seq": 2, "at_us": 7421, "kind": "enqueued", "job": "req-00002", "attempt": 0 },
+        { "seq": 3, "at_us": 7421, "kind": "enqueued", "job": "req-00003", "attempt": 0 },
+        { "seq": 4, "at_us": 7422, "kind": "enqueued", "job": "req-00004", "attempt": 0 },
+        { "seq": 5, "at_us": 7422, "kind": "enqueued", "job": "req-00005", "attempt": 0 },
+        { "seq": 6, "at_us": 7423, "kind": "enqueued", "job": "req-00006", "attempt": 0 },
+        {
+          "seq": 7,
+          "at_us": 29421,
+          "kind": "claimed",
+          "job": "req-00001",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "lock_wait_us": 16
+        },
+        {
+          "seq": 8,
+          "at_us": 29460,
+          "kind": "sent",
+          "job": "req-00001",
+          "attempt": 1,
+          "worker": "worker-2.1"
+        },
+        { "seq": 9, "at_us": 30192, "kind": "received", "job": "req-00001", "attempt": 1 },
+        {
+          "seq": 10,
+          "at_us": 30458,
+          "kind": "recorded",
+          "job": "req-00001",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 11,
+          "at_us": 30458,
+          "kind": "connection_closed",
+          "job": "req-00001",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 12,
+          "at_us": 30508,
+          "kind": "claimed",
+          "job": "req-00002",
+          "attempt": 1,
+          "worker": "worker-1.1",
+          "lock_wait_us": 1174
+        },
+        {
+          "seq": 13,
+          "at_us": 31242,
+          "kind": "request_failed",
+          "job": "req-00001",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "outcome": "connection_closed",
+          "detail": "connection closed before a response"
+        },
+        {
+          "seq": 14,
+          "at_us": 31246,
+          "kind": "killed",
+          "job": "req-00002",
+          "attempt": 1,
+          "worker": "worker-1.1",
+          "detail": "SIGKILL"
+        },
+        {
+          "seq": 15,
+          "at_us": 31710,
+          "kind": "released",
+          "job": "req-00001",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "detail": "retry scheduled",
+          "lock_wait_us": 33
+        },
+        {
+          "seq": 16,
+          "at_us": 32188,
+          "kind": "claimed",
+          "job": "req-00003",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "lock_wait_us": 22
+        },
+        {
+          "seq": 17,
+          "at_us": 32216,
+          "kind": "sent",
+          "job": "req-00003",
+          "attempt": 1,
+          "worker": "worker-2.1"
+        },
+        { "seq": 18, "at_us": 32694, "kind": "received", "job": "req-00003", "attempt": 1 },
+        {
+          "seq": 19,
+          "at_us": 32711,
+          "kind": "connection_closed",
+          "job": "req-00003",
+          "attempt": 1
+        },
+        {
+          "seq": 20,
+          "at_us": 32807,
+          "kind": "request_failed",
+          "job": "req-00003",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "outcome": "connection_closed",
+          "detail": "connection closed before a response"
+        },
+        {
+          "seq": 21,
+          "at_us": 33154,
+          "kind": "released",
+          "job": "req-00003",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "detail": "retry scheduled",
+          "lock_wait_us": 23
+        },
+        {
+          "seq": 22,
+          "at_us": 33459,
+          "kind": "claimed",
+          "job": "req-00004",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "lock_wait_us": 14
+        },
+        {
+          "seq": 23,
+          "at_us": 33476,
+          "kind": "sent",
+          "job": "req-00004",
+          "attempt": 1,
+          "worker": "worker-2.1"
+        },
+        { "seq": 24, "at_us": 33809, "kind": "received", "job": "req-00004", "attempt": 1 },
+        {
+          "seq": 25,
+          "at_us": 34014,
+          "kind": "recorded",
+          "job": "req-00004",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 26,
+          "at_us": 34014,
+          "kind": "connection_closed",
+          "job": "req-00004",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 27,
+          "at_us": 34088,
+          "kind": "request_failed",
+          "job": "req-00004",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "outcome": "connection_closed",
+          "detail": "connection closed before a response"
+        },
+        {
+          "seq": 28,
+          "at_us": 34311,
+          "kind": "released",
+          "job": "req-00004",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "detail": "retry scheduled",
+          "lock_wait_us": 12
+        },
+        {
+          "seq": 29,
+          "at_us": 34607,
+          "kind": "claimed",
+          "job": "req-00005",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "lock_wait_us": 12
+        },
+        {
+          "seq": 30,
+          "at_us": 34624,
+          "kind": "sent",
+          "job": "req-00005",
+          "attempt": 1,
+          "worker": "worker-2.1"
+        },
+        { "seq": 31, "at_us": 34864, "kind": "received", "job": "req-00005", "attempt": 1 },
+        {
+          "seq": 32,
+          "at_us": 35034,
+          "kind": "recorded",
+          "job": "req-00005",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 33,
+          "at_us": 35034,
+          "kind": "replied",
+          "job": "req-00005",
+          "attempt": 1,
+          "outcome": "200",
+          "entries": 1
+        },
+        {
+          "seq": 34,
+          "at_us": 35155,
+          "kind": "responded",
+          "job": "req-00005",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        {
+          "seq": 35,
+          "at_us": 35838,
+          "kind": "killed",
+          "job": "req-00005",
+          "attempt": 1,
+          "worker": "worker-2.1",
+          "detail": "SIGKILL"
+        },
+        {
+          "seq": 36,
+          "at_us": 38978,
+          "kind": "claimed",
+          "job": "req-00006",
+          "attempt": 1,
+          "worker": "worker-1.2",
+          "lock_wait_us": 14
+        },
+        {
+          "seq": 37,
+          "at_us": 39003,
+          "kind": "sent",
+          "job": "req-00006",
+          "attempt": 1,
+          "worker": "worker-1.2"
+        },
+        { "seq": 38, "at_us": 39447, "kind": "received", "job": "req-00006", "attempt": 1 },
+        {
+          "seq": 39,
+          "at_us": 39607,
+          "kind": "recorded",
+          "job": "req-00006",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 40,
+          "at_us": 39607,
+          "kind": "connection_closed",
+          "job": "req-00006",
+          "attempt": 1,
+          "entries": 1
+        },
+        {
+          "seq": 41,
+          "at_us": 39719,
+          "kind": "request_failed",
+          "job": "req-00006",
+          "attempt": 1,
+          "worker": "worker-1.2",
+          "outcome": "connection_closed",
+          "detail": "connection closed before a response"
+        },
+        {
+          "seq": 42,
+          "at_us": 40010,
+          "kind": "released",
+          "job": "req-00006",
+          "attempt": 1,
+          "worker": "worker-1.2",
+          "detail": "retry scheduled",
+          "lock_wait_us": 25
+        },
+        {
+          "seq": 43,
+          "at_us": 133606,
+          "kind": "claimed",
+          "job": "req-00001",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 116
+        },
+        {
+          "seq": 44,
+          "at_us": 133634,
+          "kind": "sent",
+          "job": "req-00001",
+          "attempt": 2,
+          "worker": "worker-2.2"
+        },
+        {
+          "seq": 45,
+          "at_us": 134465,
+          "kind": "claimed",
+          "job": "req-00003",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 1344
+        },
+        {
+          "seq": 46,
+          "at_us": 134495,
+          "kind": "sent",
+          "job": "req-00003",
+          "attempt": 2,
+          "worker": "worker-1.2"
+        },
+        {
+          "seq": 47,
+          "at_us": 134648,
+          "kind": "received",
+          "job": "req-00001",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 48,
+          "at_us": 134757,
+          "kind": "deduplicated",
+          "job": "req-00001",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 49,
+          "at_us": 134758,
+          "kind": "replied",
+          "job": "req-00001",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 1
+        },
+        { "seq": 50, "at_us": 134962, "kind": "received", "job": "req-00003", "attempt": 2 },
+        {
+          "seq": 51,
+          "at_us": 135000,
+          "kind": "responded",
+          "job": "req-00001",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "outcome": "200",
+          "detail": "recorded: false"
+        },
+        {
+          "seq": 52,
+          "at_us": 135230,
+          "kind": "recorded",
+          "job": "req-00003",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 53,
+          "at_us": 135230,
+          "kind": "replied",
+          "job": "req-00003",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 1
+        },
+        {
+          "seq": 54,
+          "at_us": 135422,
+          "kind": "responded",
+          "job": "req-00003",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        {
+          "seq": 55,
+          "at_us": 135509,
+          "kind": "acknowledged",
+          "job": "req-00001",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 34
+        },
+        {
+          "seq": 56,
+          "at_us": 136159,
+          "kind": "claimed",
+          "job": "req-00004",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 25
+        },
+        {
+          "seq": 57,
+          "at_us": 136188,
+          "kind": "sent",
+          "job": "req-00004",
+          "attempt": 2,
+          "worker": "worker-2.2"
+        },
+        {
+          "seq": 58,
+          "at_us": 136707,
+          "kind": "received",
+          "job": "req-00004",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 59,
+          "at_us": 136807,
+          "kind": "deduplicated",
+          "job": "req-00004",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 60,
+          "at_us": 136807,
+          "kind": "replied",
+          "job": "req-00004",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 1
+        },
+        {
+          "seq": 61,
+          "at_us": 136926,
+          "kind": "acknowledged",
+          "job": "req-00003",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 1109
+        },
+        {
+          "seq": 62,
+          "at_us": 136983,
+          "kind": "responded",
+          "job": "req-00004",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "outcome": "200",
+          "detail": "recorded: false"
+        },
+        {
+          "seq": 63,
+          "at_us": 138500,
+          "kind": "acknowledged",
+          "job": "req-00004",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 1195
+        },
+        {
+          "seq": 64,
+          "at_us": 140417,
+          "kind": "claimed",
+          "job": "req-00006",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 40
+        },
+        {
+          "seq": 65,
+          "at_us": 140441,
+          "kind": "sent",
+          "job": "req-00006",
+          "attempt": 2,
+          "worker": "worker-1.2"
+        },
+        {
+          "seq": 66,
+          "at_us": 140836,
+          "kind": "received",
+          "job": "req-00006",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 67,
+          "at_us": 140915,
+          "kind": "deduplicated",
+          "job": "req-00006",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 68,
+          "at_us": 140916,
+          "kind": "replied",
+          "job": "req-00006",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 1
+        },
+        {
+          "seq": 69,
+          "at_us": 141043,
+          "kind": "responded",
+          "job": "req-00006",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "outcome": "200",
+          "detail": "recorded: false"
+        },
+        {
+          "seq": 70,
+          "at_us": 141359,
+          "kind": "acknowledged",
+          "job": "req-00006",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 17
+        },
+        {
+          "seq": 71,
+          "at_us": 1031599,
+          "kind": "claimed",
+          "job": "req-00002",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 9498
+        },
+        {
+          "seq": 72,
+          "at_us": 1031632,
+          "kind": "sent",
+          "job": "req-00002",
+          "attempt": 2,
+          "worker": "worker-1.2"
+        },
+        { "seq": 73, "at_us": 1032221, "kind": "received", "job": "req-00002", "attempt": 2 },
+        {
+          "seq": 74,
+          "at_us": 1032466,
+          "kind": "recorded",
+          "job": "req-00002",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 75,
+          "at_us": 1032467,
+          "kind": "replied",
+          "job": "req-00002",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 1
+        },
+        {
+          "seq": 76,
+          "at_us": 1032588,
+          "kind": "responded",
+          "job": "req-00002",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "outcome": "200",
+          "detail": "recorded: true"
+        },
+        {
+          "seq": 77,
+          "at_us": 1033078,
+          "kind": "acknowledged",
+          "job": "req-00002",
+          "attempt": 2,
+          "worker": "worker-1.2",
+          "lock_wait_us": 24
+        },
+        {
+          "seq": 78,
+          "at_us": 1035477,
+          "kind": "claimed",
+          "job": "req-00005",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 15844
+        },
+        {
+          "seq": 79,
+          "at_us": 1035501,
+          "kind": "sent",
+          "job": "req-00005",
+          "attempt": 2,
+          "worker": "worker-2.2"
+        },
+        {
+          "seq": 80,
+          "at_us": 1036131,
+          "kind": "received",
+          "job": "req-00005",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 81,
+          "at_us": 1036281,
+          "kind": "deduplicated",
+          "job": "req-00005",
+          "attempt": 2,
+          "entries": 1
+        },
+        {
+          "seq": 82,
+          "at_us": 1036281,
+          "kind": "replied",
+          "job": "req-00005",
+          "attempt": 2,
+          "outcome": "200",
+          "entries": 1
+        },
+        {
+          "seq": 83,
+          "at_us": 1036570,
+          "kind": "responded",
+          "job": "req-00005",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "outcome": "200",
+          "detail": "recorded: false"
+        },
+        {
+          "seq": 84,
+          "at_us": 1037197,
+          "kind": "acknowledged",
+          "job": "req-00005",
+          "attempt": 2,
+          "worker": "worker-2.2",
+          "lock_wait_us": 45
+        }
+      ],
+      "summary": {
+        "done": 6,
+        "dead": 0,
+        "open": 0,
+        "attempts": 12,
+        "retries": 6,
+        "requests": 11,
+        "stale_acks": 0,
+        "entries": 6,
+        "missing_jobs": 0,
+        "duplicated_jobs": 0,
+        "extra_entries": 0,
+        "wrong_unit_jobs": 0,
+        "jobs_per_second": 5.627704815627011,
+        "latency_samples": 6,
+        "latency_p50_us": 105041,
+        "latency_p95_us": 1002590,
+        "queue_lock_wait_us": 30636,
+        "queue_lock_wait_p95_us": 9498
+      }
+    }
+  ]
+}

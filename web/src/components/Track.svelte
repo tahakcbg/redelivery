@@ -1,6 +1,6 @@
 <script lang="ts">
   import { EVENT_COPY, formatDuration } from '../lib/copy';
-  import { leaseSpans, workSpans, type Column, type SideName, type Span } from '../lib/model';
+  import { leaseSpans, workSpans, type Column, type SideName } from '../lib/model';
   import { LANE_BY_KIND, type TraceEvent } from '../lib/trace';
   import Mark from './Mark.svelte';
 
@@ -25,10 +25,8 @@
 
   const leases = $derived(leaseSpans(columns, side));
   const work = $derived(workSpans(columns, side));
-  const rowsOf = (spans: Span[]) => Math.max(1, ...spans.map((span) => span.row + 1));
-  const queueHeight = $derived(ROW * rowsOf(leases));
-  const workerHeight = $derived(ROW * rowsOf(work));
-  const receiverTop = $derived(queueHeight + workerHeight);
+  const workerHeight = $derived(ROW * Math.max(1, ...work.map((span) => span.row + 1)));
+  const receiverTop = $derived(ROW + workerHeight);
   const height = $derived(receiverTop + RECEIVER);
   const width = $derived(columnWidth * columns.length);
   const labelled = $derived(columnWidth >= LABELLED_WIDTH);
@@ -64,9 +62,9 @@
   function yOf({ kind, attempt }: TraceEvent): number {
     const lane = LANE_BY_KIND[kind];
     if (lane === 'receiver') return receiverTop + MARK.receiver;
-    const spans = lane === 'queue' ? leases : work;
-    const row = spans.find((span) => span.attempt === attempt)?.row ?? 0;
-    return (lane === 'queue' ? 0 : queueHeight) + row * ROW + MARK[lane];
+    if (lane === 'queue') return MARK.queue;
+    const row = work.find((span) => span.attempt === attempt)?.row ?? 0;
+    return ROW + row * ROW + MARK.worker;
   }
 
   function connects(from: TraceEvent, to: TraceEvent): boolean {
@@ -88,16 +86,14 @@
     return `M${x(from.index)} ${clip(from.y)}L${x(to.index)} ${clip(to.y)}`;
   }
 
-  function barWidth(span: Span): number {
-    return x(Math.min(step, span.to)) - x(span.from);
-  }
+  const between = (from: number, to: number) => Math.max(0, x(Math.min(step, to)) - x(from));
 </script>
 
 <section aria-label="Run {name}: {title}">
   <h2><span>{name}</span>{title}</h2>
   <div class="track">
     <div class="labels">
-      <span style:height="{queueHeight}px">Queue</span>
+      <span style:height="{ROW}px">Queue</span>
       <span style:height="{workerHeight}px">Worker</span>
       <span style:height="{RECEIVER}px">Receiver</span>
     </div>
@@ -113,7 +109,7 @@
           <path d="M0 0V6" />
         </pattern>
       </defs>
-      <path class="divider" d="M0 {queueHeight}H{width}M0 {receiverTop}H{width}" />
+      <path class="divider" d="M0 {ROW}H{width}M0 {receiverTop}H{width}" />
       {#if !revealed}
         <rect class="hidden" y={receiverTop} {width} height={RECEIVER} fill="url(#hidden-{name})" />
       {/if}
@@ -122,9 +118,17 @@
           <rect
             class="lease"
             x={x(span.from)}
-            y={span.row * ROW + MARK.queue - BAR / 2}
-            width={barWidth(span)}
+            y={MARK.queue - BAR / 2}
+            width={between(span.from, span.knownTo)}
             height={BAR}
+          />
+        {/if}
+        {#if span.knownTo < Math.min(step, span.to)}
+          <path
+            class="unrecorded"
+            d="M{x(span.knownTo)} {MARK.queue - BAR / 2}h{between(span.knownTo, span.to)}M{x(
+              span.knownTo,
+            )} {MARK.queue + BAR / 2}h{between(span.knownTo, span.to)}"
           />
         {/if}
       {/each}
@@ -132,7 +136,7 @@
         {#if span.from <= step}
           <path
             class="work"
-            d="M{x(span.from)} {queueHeight + span.row * ROW + MARK.worker}h{barWidth(span)}"
+            d="M{x(span.from)} {ROW + span.row * ROW + MARK.worker}h{between(span.from, span.to)}"
           />
         {/if}
       {/each}
@@ -221,6 +225,11 @@
 
   .lease {
     fill: var(--line);
+  }
+
+  .unrecorded {
+    stroke: var(--line-strong);
+    stroke-dasharray: 2 3;
   }
 
   .work {
