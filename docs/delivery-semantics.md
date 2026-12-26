@@ -34,9 +34,9 @@ A lease does not help. It decides which worker may acknowledge a job. It cannot 
 
 | Outcome | Queue action |
 |---|---|
-| 200 | acknowledge |
+| 200 that says whether the entry was recorded | acknowledge |
 | 4xx | dead-letter |
-| 5xx, timeout, closed or refused connection, unreadable reply | release, then retry after 100 ms |
+| 5xx, timeout, closed or refused connection, unclear or oversized reply | release, then retry after 100 ms |
 | worker death | retry after the lease expires |
 | last attempt fails or its lease expires | dead-letter |
 

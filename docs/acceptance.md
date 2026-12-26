@@ -27,6 +27,9 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Concurrent claims never share a job | `TestConcurrentClaimsNeverShareAJob` |
 | Pending work and claims survive reopening | `TestReopenKeepsPendingWorkAndClaims` |
 | Enqueue is atomic | `TestEnqueueIsAllOrNothing` |
+| A wait for the lock can be abandoned without blocking others | `TestAbandonedWaitAtTheGateBlocksNobody` |
+| An idle worker does not take the write lock | `TestIdleWorkerDoesNotTakeTheWriteLock` |
+| A full disk rolls the write back, and a retry succeeds | `TestFullDatabaseRollsBackAndRecovers` |
 | State transitions match an independent model | `FuzzQueueMatchesModel` |
 | A blocked writer reports busy and later recovers | `TestSecondWriterReportsBusyThenRecovers` |
 | Bundled SQLite has the WAL fix, and durability settings apply | `TestBundledVersionHasWALResetFix`, `TestOpenAppliesDurabilityPragmas` |
@@ -39,6 +42,9 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Keys survive reopening, and a different payload conflicts | `TestKeySurvivesReopenAndRejectsDifferentPayload`, `TestReusedKeyWithDifferentPayloadConflicts` |
 | A per-attempt key or a forgotten key records twice | `TestPerAttemptKeyScopeRecordsTwice`, `TestForgottenKeyRecordsTwice` |
 | Malformed and oversized requests change nothing | `TestMalformedRequestsLeaveNoTrace` |
+| A stalled request is closed and changes nothing | `TestStalledRequestIsClosedWithoutAnEntry` |
+| A full ledger keeps its entries and records again when it has space | `TestFullLedgerRefusesTheEntryUntilThereIsSpace` |
+| Only a reply that says whether the entry was recorded acknowledges the job | `TestOnlyAValidReplyIsAccepted`, `TestUnclearReplyNeverAcknowledges` |
 
 ## Batches and processes
 
@@ -51,10 +57,14 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | A stuck worker is killed on a second signal or at the deadline, and the partial trace is saved | `TestStuckWorkersDoNotBlockShutdown` |
 | A closed output pipe still removes temporary files | `TestClosedOutputStillCleansUp` |
 | A finished batch can be repeated | `TestFinishedBatchCanBeRepeated`, *a finished batch that is repeated still opens* |
-| A worker killed from outside is replaced | `TestBatchReplacesAnUnexpectedlyKilledWorker` |
+| A worker killed from outside is replaced, three times per slot | `TestBatchReplacesAnUnexpectedlyKilledWorker`, `TestWorkerSlotStopsAfterThreeRestarts` |
+| Planned kills do not use up restarts | `TestPlannedKillsDoNotUseUpRestarts` |
 | Workers stop when the coordinator disappears | `TestWorkerStopsWhenCoordinatorDisappears` |
 | Broken, failing and hung workers end the run with their error | `TestBrokenWorkersFailTheScenario`, `TestCancellationStopsAHungScenarioWorker`, `TestWorkerThatCannotStartFailsTheBatch` |
-| A data directory has one user and one workload, and damaged stores are reported | `TestDataDirectoryIsExclusive`, `TestDataDirectoryRejectsOtherWorkloads`, `TestInconsistentStoresAreReported` |
+| A data directory has one user and one workload | `TestDataDirectoryIsExclusive`, `TestDataDirectoryRejectsOtherWorkloads`, `TestOnlyOneBatchPreparesAWorkspace` |
+| Missing, empty, damaged or contradicting state is refused and left as it was | `TestDamagedWorkspacesAreRefusedUnchanged`, `TestInaccessibleStateIsRefusedAndKept` |
+| An interrupted preparation is finished | `TestInterruptedPreparationIsFinished`, `TestEmptyWorkloadRecordStartsANewBatch` |
+| A trace cannot replace batch state under any path or link | `TestTraceNeverReplacesBatchState`, `TestTraceIsWrittenThroughALink` |
 | Limits are enforced, and a seed fixes the workload | `TestBatchLimits`, `TestSeedFixesWorkload` |
 
 ## Traces and commands
@@ -63,6 +73,7 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 |---|---|
 | Go and TypeScript agree on shared valid and malformed files | `TestDecodeMatchesSharedCases`, `trace.test.ts` |
 | Limits and references hold for documents built in memory | `TestValidateRejectsWhatFixturesCannotExpress` |
+| Exactly 500,000 events are accepted | `TestEventLimitIsExact`, *accepts exactly the event limit* |
 | Any accepted input can be written and read again | `FuzzDecode`, `TestEncodeRefusesTracesItCannotReadBack` |
 | Summaries separate missing records from duplicates | `TestSummarizeSeparatesMissingAndDuplicateRecords` |
 | `run`, `verify`, `help` and `version` work | `TestRunSavesATraceThatVerifyReproduces`, `TestEveryScenarioAndPolicyRuns`, `TestHelpAndVersion` |
@@ -81,7 +92,9 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | A new trace or comparison resets the run choice, filters, reveal and step | *opening another trace resets the run choice, filters and reveal*, *changing the comparison or job starts at its own failure* |
 | Batch overview, job filters and the full event log | *a batch can be scrubbed and filtered without losing events* |
 | Empty, corrupt and unknown files, and recovery from them | *an empty inspector opens a file and explains bad ones*, *a failed open keeps the current trace* |
+| A new claim ends the previous lease, and an unrecorded end is drawn as such | *a new claim ends the previous lease in the ... fixture* |
 | No page overflow at 360, 820, 1100 and 1920 px | *layout fits a ...* |
+| Fault names fit, and phones show timeline labels | *fault names fit the job list ...*, *a phone shows the timeline labels ...* |
 | Foreign hosts and non-read methods are refused | `TestForeignHostsAndMutationsAreRefused` |
 
 ## Manual checks
@@ -89,5 +102,6 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Check | How |
 |---|---|
 | Appearance at normal and high density | open `examples/demo.json` and a batch trace at 1440 and 390 px |
-| Release archives | `make release`, then `scripts/smoke.sh dist/redelivery-OS-ARCH.tar.gz` |
+| Release archives | `make release` verifies them. Then run `scripts/smoke.sh dist/redelivery-OS-ARCH.tar.gz`. CI does both |
+| A disk that is really full | run a 10,000-job batch with `--data` on a 4 MiB volume, then copy the directory to a larger one and resume |
 | Speed | `make bench` |

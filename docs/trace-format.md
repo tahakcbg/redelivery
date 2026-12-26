@@ -23,7 +23,7 @@ Each run has:
 | `events[]` | observations in recorded order |
 | `summary` | totals, rates and percentiles derived from `jobs`, `events`, `clock` and `wall_us` |
 
-Events carry `seq`, `at_us`, `kind`, `job` and `attempt`, and where they apply `worker`, `outcome`, `detail`, `entries` and `lock_wait_us`. `entries` on a receiver event is the number of ledger entries for that request at that point.
+Events carry `seq`, `at_us`, `kind`, `job` and `attempt`, and where they apply `worker`, `outcome`, `detail`, `entries` and `lock_wait_us`. `entries` on a receiver event is the number of ledger entries for that request at that point. `lock_wait_us` is the time a worker waited to write to `queue.db` since its previous queue event.
 
 | Lane | Kinds |
 |---|---|

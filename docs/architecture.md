@@ -37,6 +37,8 @@ A worker is the same executable, started as a child process. It receives the que
 
 No transaction spans both files or stays open during an HTTP request. Both files use WAL with `synchronous=FULL`. Every write starts with `BEGIN IMMEDIATE` and waits up to 5 seconds for the lock. A worker that cannot get the lock exits, and its job returns when the lease expires. A lease is timed from the moment the lock is held, not from when the worker started waiting.
 
+Writers of `queue.db` first take an advisory lock on `queue.db-gate`. The kernel wakes the next writer as soon as the lock is free. SQLite on its own retries after sleeping for 1 ms or more, which is longer than most writes take. The gate only decides who waits where. SQLite still takes its own lock, so a missing or ignored gate costs speed, not correctness. Idle workers only read the queue until a job is due.
+
 The `attempts` table keeps the worker, times and outcome of every attempt. The programs never read it back. It is there to query with any SQLite client after a `--data` run.
 
 SQLite allows one writer per file. More workers therefore queue for the same lock, as the [benchmarks](benchmarks.md) show. The bundled SQLite must be 3.51.3 or later, which fixes a WAL corruption bug with concurrent connections. A test enforces this.
@@ -55,6 +57,18 @@ The receiver records `replied` just before it writes the response. It records `c
 
 Workers run in their own process group, so Ctrl-C reaches only the coordinator. It then asks each worker to finish its current job. Workers that miss the deadline are killed, and a second Ctrl-C kills them at once. The coordinator still audits both databases and saves the partial trace. A batch slot replaces a failed worker up to three times before the batch stops with an error. Planned kills do not count.
 
+## Data directory
+
+`--data DIR` keeps one directory per key policy. A batch holds an advisory lock on it from start to end, and checks its contents only under that lock.
+
+| State | Contents | On the next run |
+|---|---|---|
+| new | nothing, or an empty `workload.json` | is prepared |
+| preparing | `workload.json` with `"preparing": true` | is finished, unless a job already ran |
+| ready | `workload.json`, `queue.db` and `ledger.db` | is checked, then resumed |
+
+The record is written to a draft, synced and renamed. It becomes ready only after every job is committed to `queue.db`. From then on, databases are opened but never created. A resume checks that both files pass SQLite's integrity check, hold the same workload and agree with each other. If a check fails, the batch stops, names the problem and changes nothing. Files that belong to a data directory cannot be the target of `--trace`, under any path or link.
+
 ## Time
 
 Scenarios freeze logical time inside an attempt and advance it exactly to the next lease expiry or retry. Batches use the system clock for leases, so a clock adjustment during a batch can shorten or extend a lease.
@@ -70,11 +84,11 @@ The browser parses the trace once and indexes events by job. Selecting an event 
 | Package | Responsibility |
 |---|---|
 | `internal/sqlite` | connection settings, busy errors, transactions |
-| `internal/queue` | jobs, leases and attempts |
+| `internal/queue` | jobs, leases, attempts and the write gate |
 | `internal/ledger` | entries and unique keys |
 | `internal/receiver` | HTTP endpoint and dropped connections |
 | `internal/worker` | one attempt: claim, send, settle |
-| `internal/lab` | scenarios, the worker pool and audits |
+| `internal/lab` | scenarios, the worker pool, data directories and audits |
 | `internal/trace` | trace schema, limits and summaries |
 | `internal/inspector` | embedded assets and local server |
 | `internal/cli` | commands and output |

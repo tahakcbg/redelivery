@@ -52,6 +52,8 @@ redelivery verify trace.json                          # recompute its summary an
 
 In a batch, the first Ctrl-C lets each worker finish its current job. A second one kills the workers. Both keep the results so far. In `run`, and while `demo` is still recording, one Ctrl-C stops at once and saves nothing.
 
+To resume a batch, repeat the command with the same `--data` and flags. If the directory is damaged or incomplete, the batch stops, says why and changes nothing. A `--trace` file cannot replace a file that belongs to a data directory.
+
 Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. A batch with duplicated entries still exits 0, because duplicates are a result and not an error.
 
 In the inspector, the arrow keys step, Space plays, Home and End jump, and R reveals the receiver.
@@ -72,7 +74,7 @@ In the inspector, the arrow keys step, Space plays, Home and End jump, and R rev
 - [Architecture](docs/architecture.md): processes, ownership and transactions
 - [Delivery semantics](docs/delivery-semantics.md): failure matrix, assumptions and when keys fail
 - [Trace format](docs/trace-format.md)
-- [Benchmarks](docs/benchmarks.md): commands, machine and raw results
+- [Benchmarks](docs/benchmarks.md): throughput, contention, durability cost and raw results
 - [Acceptance matrix](docs/acceptance.md): each behavior and its test
 - [Demo script](docs/demo.md): 45 seconds
 - [Contributing](CONTRIBUTING.md)
