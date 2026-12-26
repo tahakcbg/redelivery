@@ -6,6 +6,7 @@ const page = `${docs}benchmarks.md`;
 const read = (name) => JSON.parse(readFileSync(`${docs}benchmarks/${name}.json`, 'utf8'));
 const backend = read('backend');
 const inspector = read('inspector');
+const comparison = read('comparison');
 
 const sorted = (values) => values.toSorted((a, b) => a - b);
 const quantile = (values, rank) => sorted(values)[Math.max(0, Math.ceil(values.length * rank) - 1)];
@@ -29,6 +30,12 @@ const table = (alignment, header, rows) =>
   [header, [...alignment].map((side) => (side === 'l' ? '---' : '---:')), ...rows]
     .map((cells) => `| ${cells.join(' | ')} |`)
     .join('\n');
+
+const change = (values, format, unit = '') => {
+  const [before, after] = values;
+  const percent = Math.round((after / before - 1) * 100);
+  return `${format(before)} → ${format(after)}${unit} (${percent > 0 ? '+' : ''}${percent}%)`;
+};
 
 const WORKERS = [1, 2, 4, 8, 16];
 const RATES = [0, 0.05, 0.2];
@@ -215,6 +222,52 @@ const tables = {
       ),
     );
   },
+  comparison() {
+    const { revisions, samples } = comparison;
+    const compared = [revisions[0], revisions.at(-1)];
+    const workloads = [...new Set(samples.map(({ workload }) => JSON.stringify(workload)))];
+    const short = (revision) => revision.slice(revision.lastIndexOf('-') + 1).slice(0, 7);
+    const repeats = samples.filter(
+      ({ revision, workload }) =>
+        revision === revisions[0] && JSON.stringify(workload) === workloads[0],
+    ).length;
+    return [
+      `Revision ${short(compared[0])} → ${short(compared[1])}, median of ${repeats} batches each, recorded on ${comparison.recorded_at.slice(0, 10)}:`,
+      '',
+      table(
+        'lrrrrr',
+        [
+          'Workload',
+          'Jobs per second',
+          'Claim to ack p50',
+          'Claim to ack p95',
+          'Lock wait per ack p50',
+          'Batches with duplicates',
+        ],
+        workloads.map((key) => {
+          const { jobs, workers, lease } = JSON.parse(key);
+          const groups = compared.map((revision) =>
+            samples.filter(
+              (sample) => sample.revision === revision && JSON.stringify(sample.workload) === key,
+            ),
+          );
+          const medians = (field) => groups.map((group) => middle(group, field));
+          return [
+            `${whole(jobs)} jobs, ${workers} worker${workers > 1 ? 's' : ''}, ${lease} lease`,
+            change(medians('jobs_per_second'), whole),
+            change(medians('latency_p50_us'), milliseconds, ' ms'),
+            change(medians('latency_p95_us'), milliseconds, ' ms'),
+            medians('acknowledge_lock_wait_p50_us')
+              .map((value) => milliseconds(value))
+              .join(' → ') + ' ms',
+            groups
+              .map((group) => group.filter(({ duplicated_jobs }) => duplicated_jobs > 0).length)
+              .join(' → '),
+          ];
+        }),
+      ),
+    ].join('\n');
+  },
   inspector() {
     const {
       selection_to_next_paint_ms: select,
@@ -231,22 +284,22 @@ const tables = {
         [
           [
             'Scrub to a random time, until after the next paint',
-            select.samples,
-            ms(select.p50),
-            ms(select.p95),
-            ms(select.max),
+            select.length,
+            ms(median(select)),
+            ms(quantile(select, 0.95)),
+            ms(Math.max(...select)),
           ],
           [
             'Open the file from memory, until rendered',
-            open.samples,
-            ms(open.p50),
+            open.length,
+            ms(median(open)),
             'not reported',
-            ms(open.max),
+            ms(Math.max(...open)),
           ],
         ],
       ),
       '',
-      `The JavaScript heap measured ${Math.min(...heap)} to ${Math.max(...heap)} MiB after garbage collection over ${heap.length} consecutive loads.`,
+      `The JavaScript heap measured ${Math.min(...heap).toFixed(1)} to ${Math.max(...heap).toFixed(1)} MiB after garbage collection over ${heap.length} consecutive loads.`,
     ].join('\n');
   },
 };
