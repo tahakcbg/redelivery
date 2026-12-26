@@ -469,9 +469,11 @@ func TestBatchReplacesAnUnexpectedlyKilledWorker(t *testing.T) {
 	}
 }
 
-func TestFailureOfOnePolicyKeepsTheResultsOfTheOther(t *testing.T) {
+// failSecondPolicy runs both policies and breaks the second workspace after both
+// were checked, while the first one is still running.
+func failSecondPolicy(t *testing.T, path string, meanwhile func()) *program {
+	t.Helper()
 	data := t.TempDir()
-	path := filepath.Join(data, "trace.json")
 	batch := prepare(t, "batch", "--jobs", "20", "--fault-rate", "1", "--lease", "2s", "--data", data, "--trace", path)
 	if err := batch.command.Start(); err != nil {
 		t.Fatal(err)
@@ -482,15 +484,34 @@ func TestFailureOfOnePolicyKeepsTheResultsOfTheOther(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(data, "keyed", "queue.db"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if code := batch.wait(t); code != 1 || !strings.Contains(batch.stderr.String(), "keyed") {
+	meanwhile()
+	if code := batch.wait(t); code != 1 || !strings.Contains(batch.stderr.String(), filepath.Join(data, "keyed")) {
 		t.Errorf("exit %d with %q, want 1 and the policy that failed", code, batch.stderr.String())
 	}
+	return batch
+}
+
+func TestFailureOfOnePolicyKeepsTheResultsOfTheOther(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "trace.json")
+	batch := failSecondPolicy(t, path, func() {})
 	runs := loadTrace(t, path).Runs
 	if len(runs) != 1 || runs[0].Policy != trace.Unkeyed || runs[0].Status != trace.Complete {
 		t.Errorf("%d runs saved, want the finished one", len(runs))
 	}
 	if !strings.Contains(batch.stdout.String(), "unkeyed") {
 		t.Error("the finished run was not printed")
+	}
+}
+
+func TestFailedSaveDoesNotHideAFailedPolicy(t *testing.T) {
+	directory := t.TempDir()
+	batch := failSecondPolicy(t, filepath.Join(directory, "queue.db"), func() {
+		if err := os.WriteFile(filepath.Join(directory, "ledger.db"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(batch.stderr.String(), "save trace") {
+		t.Errorf("%q does not mention the trace", batch.stderr.String())
 	}
 }
 
