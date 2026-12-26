@@ -7,7 +7,7 @@ import {
   type JobFilter,
   type SideName,
 } from './model';
-import { LIMITS, parseTrace, TraceError, type TraceDocument, type TraceEvent } from './trace';
+import { LIMITS, parseTrace, TraceError, type TraceEvent } from './trace';
 
 const PLAY_INTERVAL_MS = 1_000;
 
@@ -24,7 +24,6 @@ export class Inspector {
   query = $state('');
   filter = $state<JobFilter>('all');
 
-  document = $state.raw<TraceDocument | null>(null);
   comparisons = $state.raw<Comparison[]>([]);
   comparison = $state.raw<Comparison | null>(null);
 
@@ -78,7 +77,6 @@ export class Inspector {
     if (!first) throw new TraceError('invalid trace: no run can be displayed');
     this.pause();
     this.name = name;
-    this.document = document;
     this.comparisons = comparisons;
     this.revealed = false;
     this.error = null;

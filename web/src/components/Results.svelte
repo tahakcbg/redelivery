@@ -15,7 +15,7 @@
     ['Claim to ack, p50', (summary) => formatDuration(summary.latency_p50_us)],
     ['Claim to ack, p95', (summary) => formatDuration(summary.latency_p95_us)],
     ['Queue lock wait', (summary) => formatDuration(summary.queue_lock_wait_us)],
-    ['Stale acks', (summary) => String(summary.stale_acks)],
+    ['Stale results', (summary) => String(summary.stale_acks)],
     ['Dead-lettered', (summary) => String(summary.dead)],
     ['Still open', (summary) => String(summary.open)],
   ];

@@ -14,7 +14,11 @@
 
 <section aria-label="State at the selected step">
   <div aria-live={inspector.playing ? 'off' : 'polite'}>
-    <h1>{stateObservation(inspector.leftEvents, inspector.rightEvents)}</h1>
+    <h1>
+      {inspector.columns.length === 0
+        ? 'This session recorded no events for this job.'
+        : stateObservation(inspector.leftEvents, inspector.rightEvents)}
+    </h1>
     {#if inspector.revealed}
       <p class={['ledger', { duplicated }]}>
         {stateLedger(inspector.leftEvents, inspector.rightEvents)}

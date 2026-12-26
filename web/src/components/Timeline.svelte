@@ -2,6 +2,7 @@
   import { EVENT_COPY } from '../lib/copy';
   import type { Inspector } from '../lib/inspector.svelte';
   import type { Column, Comparison } from '../lib/model';
+  import { LANE_BY_KIND } from '../lib/trace';
   import Track from './Track.svelte';
 
   const { inspector, comparison }: { inspector: Inspector; comparison: Comparison } = $props();
@@ -26,7 +27,10 @@
 
   function describe({ left, right }: Column): string {
     const event = left ?? right;
-    return event ? EVENT_COPY[event.kind].title : '';
+    if (!event) return '';
+    if (!inspector.revealed && LANE_BY_KIND[event.kind] === 'receiver')
+      return 'Hidden receiver step';
+    return EVENT_COPY[event.kind].title;
   }
 </script>
 
@@ -79,6 +83,8 @@
 <p class="clock">
   {#if comparison.left.indexed.run.clock === 'logical'}
     Columns are ordered steps. Times are logical and show lease and retry rules, not speed.
+  {:else if comparison.left.indexed.run.resumed || comparison.right?.indexed.run.resumed}
+    Columns are ordered steps. Times are elapsed since each run's first event for this job.
   {:else}
     Columns are ordered steps. Times are elapsed since the job was queued.
   {/if}

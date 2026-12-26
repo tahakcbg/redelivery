@@ -1,5 +1,8 @@
 import type { Page } from '@playwright/test';
-import { demoTrace, expect, test } from './program';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { demoTrace, expect, run, test } from './program';
 
 const reveal = (page: Page) => page.getByRole('button', { name: 'Reveal receiver' }).click();
 const statement = (page: Page) => page.getByRole('heading', { level: 1 });
@@ -59,8 +62,18 @@ test('stepping hides outcomes that have not happened', async ({ page, serve }) =
 test('hidden receiver steps do not leak into the page', async ({ page, serve }) => {
   await serve('inspect', demoTrace);
   await page.getByRole('slider', { name: 'Step' }).press('End');
-  const text = await page.locator('main').innerText();
-  expect(text).not.toMatch(/entry written|request received|1 entry|2 entries/i);
+  const visible = await page.locator('main').innerText();
+  const names = await page
+    .locator('main [aria-label], main [title]')
+    .evaluateAll((elements) =>
+      elements.map((element) =>
+        ['aria-label', 'title'].map((name) => element.getAttribute(name) ?? '').join(' '),
+      ),
+    );
+  expect([visible, ...names].join('\n')).not.toMatch(
+    /entry written|request received|response started|: connection closed|1 entry|2 entries/i,
+  );
+  await expect(page.getByRole('button', { name: /Hidden receiver step/ })).not.toHaveCount(0);
 });
 
 test('keyboard shortcuts step, play and reveal', async ({ page, serve }) => {
@@ -73,7 +86,7 @@ test('keyboard shortcuts step, play and reveal', async ({ page, serve }) => {
   await expect(position(page)).toHaveText('1 of 15');
   await page.keyboard.press('End');
   await expect(position(page)).toHaveText('15 of 15');
-  await page.keyboard.press('r');
+  await page.keyboard.press('Shift+R');
   await expect(page.getByRole('button', { name: 'Hide receiver' })).toBeVisible();
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
@@ -174,6 +187,56 @@ test('demo records every scenario and serves it', async ({ page, serve }) => {
   await expect(page.getByLabel('Compare').locator('option')).toHaveCount(8);
   await reveal(page);
   await expect(page.getByText('Ledger A holds no entry. Ledger B holds 1 entry.')).toBeVisible();
+});
+
+test('opening another trace resets the run choice, filters and reveal', async ({
+  page,
+  serve,
+  batchTrace,
+}) => {
+  await serve('inspect', batchTrace);
+  const whole = page.getByRole('region', { name: 'Whole run' });
+  const jobs = page.getByRole('region', { name: 'Jobs' });
+  await reveal(page);
+  await events(page).getByLabel('Run').selectOption('right');
+  await whole.getByRole('combobox').selectOption('right');
+  await jobs.getByLabel('Show jobs').selectOption('wrong');
+
+  const directory = await mkdtemp(join(tmpdir(), 'redelivery-single-'));
+  const single = join(directory, 'single.json');
+  await run('batch', '--jobs', '20', '--policy', 'keyed', '--lease', '1s', '--trace', single);
+  await page.locator('input[type=file]').setInputFiles(single);
+  await rm(directory, { recursive: true });
+
+  await expect(jobs.getByText('20 of 20')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reveal receiver' })).toBeVisible();
+  await expect(events(page).getByLabel('Run')).toHaveCount(0);
+  await page.getByRole('slider', { name: 'Step' }).press('End');
+  await expect(events(page).getByText('Not reached yet')).toHaveCount(0);
+  await events(page).getByRole('button').nth(2).click();
+  await expect(position(page)).toHaveText(/^3 of/);
+  await page.getByRole('slider', { name: 'Time in run' }).press('End');
+  await expect(position(page)).not.toHaveText(/^1 of/);
+});
+
+test('changing the comparison or job starts at its own failure', async ({ page, serve }) => {
+  await serve('inspect', demoTrace);
+  await page.getByRole('slider', { name: 'Step' }).press('End');
+  await page.getByLabel('Compare').selectOption('fault.crash-before-send');
+  await expect(events(page).locator('[aria-current=true]')).toContainText('Worker killed');
+});
+
+test('a finished batch that is repeated still opens', async ({ page, serve }) => {
+  const directory = await mkdtemp(join(tmpdir(), 'redelivery-repeat-'));
+  const path = join(directory, 'trace.json');
+  const args = ['batch', '--jobs', '5', '--fault-rate', '0', '--data', join(directory, 'data')];
+  await run(...args);
+  await run(...args, '--trace', path);
+  await serve('inspect', path);
+  await rm(directory, { recursive: true });
+  await expect(statement(page)).toHaveText('This session recorded no events for this job.');
+  await expect(page.getByText('cover only the last session')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
 });
 
 test('a failed open keeps the current trace', async ({ page, serve }) => {

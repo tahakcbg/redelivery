@@ -48,7 +48,7 @@
         inspector.togglePlay();
       };
     }
-    const action = actions[event.key];
+    const action = actions[event.key.length === 1 ? event.key.toLowerCase() : event.key];
     if (!action) return;
     event.preventDefault();
     action();

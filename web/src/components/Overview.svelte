@@ -9,8 +9,10 @@
   const LANE_HEIGHT = 20;
   const LANE_TITLES = { queue: 'Queue', worker: 'Worker', receiver: 'Receiver' };
 
-  let side = $state<SideName>('left');
-  const shown = $derived(side === 'right' && comparison.right ? comparison.right : comparison.left);
+  let choice = $state<SideName>('left');
+
+  const side = $derived<SideName>(comparison.right ? choice : 'left');
+  const shown = $derived(comparison[side] ?? comparison.left);
   const run = $derived(shown.indexed.run);
   const overview = $derived(buildOverview(run));
   const lanes = $derived(inspector.revealed ? LANES : LANES.filter((lane) => lane !== 'receiver'));
@@ -37,7 +39,7 @@
     {#if comparison.right}
       <label>
         Run
-        <select bind:value={side}>
+        <select bind:value={choice}>
           <option value="left">A, {comparison.left.title}</option>
           <option value="right">B, {comparison.right.title}</option>
         </select>

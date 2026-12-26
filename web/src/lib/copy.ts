@@ -30,9 +30,9 @@ export const EVENT_COPY: Record<Kind, EventCopy> = {
     meaning: 'The queue matched the token and the lease, then marked the job done.',
   },
   ack_rejected: {
-    mark: 'stale ack',
-    title: 'Acknowledgement rejected',
-    meaning: 'The lease was lost to a later attempt, so the queue refused this token.',
+    mark: 'stale',
+    title: 'Stale result rejected',
+    meaning: 'The lease had expired or the job was claimed again, so the queue refused the result.',
   },
   released: {
     mark: 'retry',
@@ -135,7 +135,7 @@ export function describeObservation(events: TraceEvent[]): string {
     case 'acknowledged':
       return 'an acknowledged job';
     case 'ack_rejected':
-      return 'a rejected acknowledgement';
+      return 'a rejected stale result';
     default:
       return 'a dead-lettered job';
   }

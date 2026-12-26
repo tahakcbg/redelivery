@@ -13,10 +13,11 @@
   const { inspector, comparison, isBatch }: Props = $props();
 
   const ROW_HEIGHT = 30;
-  let side = $state<SideName>('left');
+  let choice = $state<SideName>('left');
   let scope = $state<'job' | 'run'>('job');
 
-  const shown = $derived(side === 'right' && comparison.right ? comparison.right : comparison.left);
+  const side = $derived<SideName>(comparison.right ? choice : 'left');
+  const shown = $derived(comparison[side] ?? comparison.left);
   const events = $derived(
     scope === 'run' && isBatch
       ? shown.indexed.run.events
@@ -61,7 +62,7 @@
     {#if comparison.right}
       <label>
         Run
-        <select bind:value={side}>
+        <select bind:value={choice}>
           <option value="left">A, {comparison.left.title}</option>
           <option value="right">B, {comparison.right.title}</option>
         </select>
