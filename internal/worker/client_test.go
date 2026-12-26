@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -160,7 +161,10 @@ func TestWorkerStopsWhenCoordinatorDisappears(t *testing.T) {
 	in, coordinator := io.Pipe()
 	reports, out := io.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- Run(context.WithoutCancel(t.Context()), in, out) }()
+	go func() {
+		err := Run(context.WithoutCancel(t.Context()), in, out)
+		done <- errors.Join(err, out.CloseWithError(err))
+	}()
 	if _, err := io.WriteString(coordinator, `{"name":"w","policy":"keyed","queue_path":"`+directory+`/queue.db","lease":1000000000}`+"\n"); err != nil {
 		t.Fatal(err)
 	}
