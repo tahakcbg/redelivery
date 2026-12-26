@@ -209,9 +209,10 @@ func (w *workspace) requireNoState() error {
 	return nil
 }
 
-// requireOwnFiles keeps all state inside the directory. A symbolic link would let
-// something outside it, such as a saved trace, replace a database. SQLite finds
-// the write-ahead log by name, so a database with two names can lose changes.
+// requireOwnFiles keeps all state inside the directory. Through a link, a batch
+// and something outside it, such as a saved trace, could replace each other's
+// files. SQLite also finds the write-ahead log by name, so a database with two
+// names can lose changes.
 func (w *workspace) requireOwnFiles() error {
 	for _, name := range reservedFiles {
 		info, err := os.Lstat(filepath.Join(w.directory, name))
@@ -221,7 +222,7 @@ func (w *workspace) requireOwnFiles() error {
 			return fmt.Errorf("inspect data directory: %w", err)
 		case !info.Mode().IsRegular():
 			return w.refuse("%s is not a regular file", name)
-		case slices.Contains(databases, name) && hardLinks(info) > 1:
+		case hardLinks(info) > 1:
 			return w.refuse("%s has another hard link", name)
 		}
 	}

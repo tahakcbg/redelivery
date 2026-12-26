@@ -81,7 +81,7 @@ If a check fails, the batch stops, names the problem and repairs nothing. The ch
 
 The two directories share no transaction. With `--policy both`, the unkeyed run finishes before the keyed one starts. An interruption between them leaves the first directory finished and the second in its *preparing* state, and repeating the command continues from there.
 
-State must be regular files inside the directory. Links are refused, and so is a database with a second hard link, because SQLite finds the write-ahead log by name. `--trace` cannot replace state under any path, even in a directory that is only partly prepared.
+State must be regular files inside the directory. Symbolic links and files with a second hard link are refused. `--trace` cannot replace state under any path, even in a directory that is only partly prepared.
 
 ## Time
 

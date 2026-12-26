@@ -96,6 +96,13 @@ func TestDamagedWorkspacesAreRefusedUnchanged(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "queue.db has another hard link"},
+		"draft has two names": {func(t *testing.T, d string) {
+			other := filepath.Join(t.TempDir(), "notes.txt")
+			writeFile(t, other, "notes")
+			if err := os.Link(other, filepath.Join(d, "workload.json.draft")); err != nil {
+				t.Fatal(err)
+			}
+		}, "workload.json.draft has another hard link"},
 		"stores swapped": {func(t *testing.T, d string) {
 			queue, ledger, held := filepath.Join(d, "queue.db"), filepath.Join(d, "ledger.db"), filepath.Join(d, "held")
 			if err := errors.Join(os.Rename(queue, held), os.Rename(ledger, queue), os.Rename(held, ledger)); err != nil {
