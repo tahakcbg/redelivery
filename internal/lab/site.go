@@ -28,13 +28,17 @@ type site struct {
 	receiver  *receiver.Server
 }
 
-func openSite(ctx context.Context, directory string, hooks receiver.Hooks) (*site, error) {
+func openSite(ctx context.Context, directory string, established bool, hooks receiver.Hooks) (*site, error) {
+	openQueue, openLedger := queue.Create, ledger.Create
+	if established {
+		openQueue, openLedger = queue.Open, ledger.Open
+	}
 	s := &site{queuePath: filepath.Join(directory, queueFileName)}
 	var err error
-	if s.queue, err = queue.Open(ctx, s.queuePath, busyTimeout); err != nil {
+	if s.queue, err = openQueue(ctx, s.queuePath, busyTimeout); err != nil {
 		return nil, err
 	}
-	if s.ledger, err = ledger.Open(ctx, filepath.Join(directory, ledgerFileName), busyTimeout); err != nil {
+	if s.ledger, err = openLedger(ctx, filepath.Join(directory, ledgerFileName), busyTimeout); err != nil {
 		return nil, errors.Join(err, s.queue.Close())
 	}
 	if s.receiver, err = receiver.Listen(ctx, receiver.Handler(s.ledger, hooks)); err != nil {
@@ -87,6 +91,20 @@ func (s *site) audit(ctx context.Context, expected []trace.Job) ([]trace.Job, er
 		return nil, fmt.Errorf("ledger holds entries for %d unknown requests", len(totals))
 	}
 	return audited, nil
+}
+
+// checkHistory rejects stores that cannot belong to the same run: every entry
+// needs an attempt, and a job is done only after the receiver stored an entry.
+func checkHistory(jobs []trace.Job) error {
+	for _, job := range jobs {
+		switch {
+		case job.Entries > job.Attempts:
+			return fmt.Errorf("the ledger holds %d entries for %s, but the queue records %d attempts", job.Entries, job.ID, job.Attempts)
+		case job.State == trace.Done && job.Entries == 0:
+			return fmt.Errorf("the queue marks %s done, but the ledger has no entry for it", job.ID)
+		}
+	}
+	return nil
 }
 
 func jobState(state queue.State) trace.JobState {

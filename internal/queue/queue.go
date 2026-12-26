@@ -83,12 +83,27 @@ type Queue struct {
 	lockWait atomic.Int64
 }
 
-func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Queue, error) {
-	db, err := sqlite.Open(ctx, path, schema, busyTimeout)
+func Create(ctx context.Context, path string, busyTimeout time.Duration) (*Queue, error) {
+	db, err := sqlite.Create(ctx, path, schema, busyTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("queue: %w", err)
 	}
 	return &Queue{db: db}, nil
+}
+
+func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Queue, error) {
+	db, err := sqlite.Open(ctx, path, busyTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("queue: %w", err)
+	}
+	return &Queue{db: db}, nil
+}
+
+func (q *Queue) Check(ctx context.Context) error {
+	if err := sqlite.Check(ctx, q.db); err != nil {
+		return fmt.Errorf("queue is damaged: %w", err)
+	}
+	return nil
 }
 
 func (q *Queue) Close() error {

@@ -103,12 +103,12 @@ func (l Lab) RunBatch(ctx context.Context, batch Batch, policy trace.Policy, dir
 	started := time.Now()
 	recorder := newRecorder(wallClock{started: started})
 	durable := context.WithoutCancel(ctx)
-	lab, err := openSite(durable, workspace.directory, receiver.Hooks{
+	lab, err := openSite(durable, workspace.directory, workspace.ready, receiver.Hooks{
 		Observe: recorder.observe,
 		Drop:    func(id string, attempt int) receiver.Drop { return dropFor(faults[id], attempt) },
 	})
 	if err != nil {
-		return run, err
+		return run, workspace.refuse("%w", err)
 	}
 	defer func() { err = errors.Join(err, lab.close(durable)) }()
 
@@ -116,8 +116,14 @@ func (l Lab) RunBatch(ctx context.Context, batch Batch, policy trace.Policy, dir
 		executable: l.Executable, batch: batch, policy: policy, site: lab,
 		recorder: recorder, faults: faults, progress: progress, draining: ctx.Done(), abort: l.Abort,
 	}
-	resumed, err := p.load(durable, jobs)
-	if err != nil {
+	resumed := workspace.ready
+	if resumed {
+		if err := p.resume(durable, jobs); err != nil {
+			return run, workspace.refuse("%w", err)
+		}
+	} else if err := p.enqueue(durable, jobs); err != nil {
+		return run, workspace.refuse("%w", err)
+	} else if err := workspace.markReady(); err != nil {
 		return run, err
 	}
 	if err := p.work(ctx); err != nil {
@@ -149,30 +155,47 @@ func (l Lab) RunBatch(ctx context.Context, batch Batch, policy trace.Policy, dir
 
 func (b Batch) requestTimeout() time.Duration { return b.Lease / 2 }
 
-func (p *pool) load(ctx context.Context, jobs []trace.Job) (resumed bool, err error) {
+func (p *pool) resume(ctx context.Context, jobs []trace.Job) error {
+	if err := errors.Join(p.site.queue.Check(ctx), p.site.ledger.Check(ctx)); err != nil {
+		return err
+	}
+	stored, err := p.site.audit(ctx, jobs)
+	if err != nil {
+		return err
+	}
+	for _, job := range stored {
+		if job.State != trace.Open {
+			p.settled++
+		}
+	}
+	return checkHistory(stored)
+}
+
+func (p *pool) enqueue(ctx context.Context, jobs []trace.Job) error {
 	stored, err := p.site.queue.Jobs(ctx)
 	if err != nil {
-		return false, err
+		return err
 	}
-	if len(stored) > 0 {
-		for _, job := range stored {
-			if job.State == queue.Done || job.State == queue.Dead {
-				p.settled++
-			}
+	if len(stored) == 0 {
+		queued := make([]queue.Job, len(jobs))
+		for i, job := range jobs {
+			queued[i] = queue.Job{ID: job.ID, Units: job.Units}
 		}
-		return true, nil
+		if err := p.site.queue.Enqueue(ctx, queued, p.batch.MaxAttempts, time.Now()); err != nil {
+			return err
+		}
 	}
-	queued := make([]queue.Job, len(jobs))
-	for i, job := range jobs {
-		queued[i] = queue.Job{ID: job.ID, Units: job.Units}
+	prepared, err := p.site.audit(ctx, jobs)
+	if err != nil {
+		return err
 	}
-	if err := p.site.queue.Enqueue(ctx, queued, p.batch.MaxAttempts, time.Now()); err != nil {
-		return false, err
-	}
-	for _, job := range jobs {
+	for _, job := range prepared {
+		if job.Attempts > 0 || job.Entries > 0 {
+			return fmt.Errorf("%s ran before the workspace was ready", job.ID)
+		}
 		p.recorder.record(trace.Event{Kind: trace.Enqueued, Job: job.ID})
 	}
-	return false, nil
+	return nil
 }
 
 func (p *pool) work(ctx context.Context) error {

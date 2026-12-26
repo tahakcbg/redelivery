@@ -32,7 +32,7 @@ func (f *fixture) observed() []trace.Kind {
 
 func start(t *testing.T, drop receiver.Drop) *fixture {
 	t.Helper()
-	l, err := ledger.Open(t.Context(), filepath.Join(t.TempDir(), "ledger.db"), time.Second)
+	l, err := ledger.Create(t.Context(), filepath.Join(t.TempDir(), "ledger.db"), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ import (
 
 func TestResumedWorkerSettlesAtTheNewTime(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "queue.db")
-	q, err := queue.Open(t.Context(), path, time.Second)
+	q, err := queue.Create(t.Context(), path, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

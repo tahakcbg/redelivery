@@ -13,7 +13,7 @@ import (
 
 func open(t *testing.T, path string) *ledger.Ledger {
 	t.Helper()
-	l, err := ledger.Open(t.Context(), path, 5*time.Second)
+	l, err := ledger.Create(t.Context(), path, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestMissingKeyAppendsEveryRequest(t *testing.T) {
 func TestKeySurvivesReopenAndRejectsDifferentPayload(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	usage := ledger.Usage{RequestID: "a", Key: "a", Units: 2}
-	first, err := ledger.Open(t.Context(), path, time.Second)
+	first, err := ledger.Create(t.Context(), path, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

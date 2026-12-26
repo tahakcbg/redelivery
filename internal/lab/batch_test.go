@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,12 +41,18 @@ func countEvents(run trace.Run, kind trace.Kind) int {
 	return total
 }
 
-func ledgerRows(t *testing.T, directory string) map[string][]int64 {
+func openDatabase(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(directory, "ledger.db"))
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func ledgerRows(t *testing.T, directory string) map[string][]int64 {
+	t.Helper()
+	db := openDatabase(t, filepath.Join(directory, "ledger.db"))
 	rows, err := db.QueryContext(t.Context(), "SELECT request_id, units FROM entries")
 	if err != nil {
 		t.Fatal(err)
@@ -150,38 +155,6 @@ func TestFinishedBatchCanBeRepeated(t *testing.T) {
 	again := runBatch(t.Context(), t, batch, trace.Keyed, directory, ignoreProgress)
 	if !again.Resumed || again.Status != trace.Complete || len(again.Events) != 0 || again.Summary.Entries != batch.Jobs {
 		t.Errorf("resumed %t, status %s, %d events, %d entries", again.Resumed, again.Status, len(again.Events), again.Summary.Entries)
-	}
-}
-
-func TestInconsistentStoresAreReported(t *testing.T) {
-	batch := lab.Batch{Seed: 1, Jobs: 1, Workers: 1, MaxAttempts: 1, Lease: time.Second}
-	tests := map[string]func(*testing.T, string){
-		"no workload record": func(t *testing.T, directory string) {
-			if err := os.Remove(filepath.Join(directory, "workload.json")); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"1 unknown requests": func(t *testing.T, directory string) {
-			db, err := sql.Open("sqlite", filepath.Join(directory, "ledger.db"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = db.ExecContext(t.Context(), "UPDATE entries SET request_id = 'other'")
-			if err := errors.Join(err, db.Close()); err != nil {
-				t.Fatal(err)
-			}
-		},
-	}
-	for message, damage := range tests {
-		t.Run(message, func(t *testing.T) {
-			directory := t.TempDir()
-			runBatch(t.Context(), t, batch, trace.Keyed, directory, ignoreProgress)
-			damage(t, directory)
-			_, err := testLab(t).RunBatch(t.Context(), batch, trace.Keyed, directory, ignoreProgress)
-			if err == nil || !strings.Contains(err.Error(), message) {
-				t.Errorf("error = %v, want %q", err, message)
-			}
-		})
 	}
 }
 

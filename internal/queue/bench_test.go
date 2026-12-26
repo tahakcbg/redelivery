@@ -10,7 +10,7 @@ import (
 )
 
 func BenchmarkClaimAndAcknowledge(b *testing.B) {
-	q, err := queue.Open(b.Context(), filepath.Join(b.TempDir(), "queue.db"), time.Second)
+	q, err := queue.Create(b.Context(), filepath.Join(b.TempDir(), "queue.db"), time.Second)
 	if err != nil {
 		b.Fatal(err)
 	}

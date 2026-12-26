@@ -111,7 +111,7 @@ func TestClientSendsStableKeyOnlyWhenKeyed(t *testing.T) {
 
 func TestWorkerStopsWhenCoordinatorDisappears(t *testing.T) {
 	directory := t.TempDir()
-	q, err := queue.Open(t.Context(), directory+"/queue.db", time.Second)
+	q, err := queue.Create(t.Context(), directory+"/queue.db", time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

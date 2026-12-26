@@ -17,7 +17,7 @@ const schema = "CREATE TABLE IF NOT EXISTS notes (body TEXT NOT NULL) STRICT"
 
 func open(t *testing.T, path string, busyTimeout time.Duration) *sql.DB {
 	t.Helper()
-	db, err := sqlite.Open(t.Context(), path, schema, busyTimeout)
+	db, err := sqlite.Create(t.Context(), path, schema, busyTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestFailedTransactionLeavesNoRows(t *testing.T) {
 }
 
 func TestOpenReportsUnusablePath(t *testing.T) {
-	_, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "missing", "notes.db"), schema, time.Second)
+	_, err := sqlite.Create(context.Background(), filepath.Join(t.TempDir(), "missing", "notes.db"), schema, time.Second)
 	if err == nil || !strings.Contains(err.Error(), "notes.db") {
 		t.Errorf("error = %v, want one naming the file", err)
 	}

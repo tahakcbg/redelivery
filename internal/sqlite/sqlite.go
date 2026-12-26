@@ -18,12 +18,41 @@ const Version = codes.SQLITE_VERSION
 
 var ErrBusy = errors.New("database is locked by another writer")
 
-func Open(ctx context.Context, path, schema string, busyTimeout time.Duration) (*sql.DB, error) {
+// Create opens path, making the file and its tables if they are missing.
+func Create(ctx context.Context, path, schema string, busyTimeout time.Duration) (*sql.DB, error) {
+	db, err := connect(ctx, path, "rwc", busyTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		return nil, errors.Join(fmt.Errorf("prepare %s: %w", path, Classify(err)), db.Close())
+	}
+	return db, nil
+}
+
+// Open fails if path does not exist, so lost state is never replaced by an empty file.
+func Open(ctx context.Context, path string, busyTimeout time.Duration) (*sql.DB, error) {
+	return connect(ctx, path, "rw", busyTimeout)
+}
+
+func Check(ctx context.Context, db *sql.DB) error {
+	var result string
+	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&result); err != nil {
+		return Classify(err)
+	}
+	if result != "ok" {
+		return errors.New(result)
+	}
+	return nil
+}
+
+func connect(ctx context.Context, path, mode string, busyTimeout time.Duration) (*sql.DB, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve %s: %w", path, err)
 	}
 	options := url.Values{
+		"mode":    {mode},
 		"_txlock": {"immediate"},
 		"_pragma": {
 			"busy_timeout(" + strconv.FormatInt(busyTimeout.Milliseconds(), 10) + ")",
@@ -38,8 +67,8 @@ func Open(ctx context.Context, path, schema string, busyTimeout time.Duration) (
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.ExecContext(ctx, schema); err != nil {
-		return nil, errors.Join(fmt.Errorf("prepare %s: %w", path, Classify(err)), db.Close())
+	if err := db.PingContext(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("open %s: %w", path, Classify(err)), db.Close())
 	}
 	return db, nil
 }

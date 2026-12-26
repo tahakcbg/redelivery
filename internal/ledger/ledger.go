@@ -41,12 +41,27 @@ type Ledger struct {
 	db *sql.DB
 }
 
-func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Ledger, error) {
-	db, err := sqlite.Open(ctx, path, schema, busyTimeout)
+func Create(ctx context.Context, path string, busyTimeout time.Duration) (*Ledger, error) {
+	db, err := sqlite.Create(ctx, path, schema, busyTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: %w", err)
 	}
 	return &Ledger{db: db}, nil
+}
+
+func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Ledger, error) {
+	db, err := sqlite.Open(ctx, path, busyTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("ledger: %w", err)
+	}
+	return &Ledger{db: db}, nil
+}
+
+func (l *Ledger) Check(ctx context.Context) error {
+	if err := sqlite.Check(ctx, l.db); err != nil {
+		return fmt.Errorf("ledger is damaged: %w", err)
+	}
+	return nil
 }
 
 func (l *Ledger) Close() error {

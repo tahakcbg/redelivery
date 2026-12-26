@@ -22,7 +22,7 @@ func at(moment time.Time) queue.Clock {
 
 func open(t *testing.T, path string) *queue.Queue {
 	t.Helper()
-	q, err := queue.Open(t.Context(), path, 5*time.Second)
+	q, err := queue.Create(t.Context(), path, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestConcurrentClaimsNeverShareAJob(t *testing.T) {
 
 func TestWaitingForTheLockDoesNotConsumeTheLease(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "queue.db")
-	q, err := queue.Open(t.Context(), path, 20*time.Millisecond)
+	q, err := queue.Create(t.Context(), path, 20*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}

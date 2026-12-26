@@ -46,7 +46,7 @@ func (l Lab) RunScenario(ctx context.Context, fault trace.Fault, policy trace.Po
 
 	clock := &logicalClock{}
 	recorder := newRecorder(clock)
-	lab, err := openSite(ctx, directory, receiver.Hooks{
+	lab, err := openSite(ctx, directory, false, receiver.Hooks{
 		Observe: recorder.observe,
 		Drop:    func(_ string, attempt int) receiver.Drop { return dropFor(fault, attempt) },
 	})
