@@ -2,6 +2,9 @@
   import type { Inspector } from '../lib/inspector.svelte';
 
   const { inspector }: { inspector: Inspector } = $props();
+  const position = $derived(
+    `${Math.min(inspector.step + 1, inspector.columns.length)} of ${inspector.columns.length}`,
+  );
 </script>
 
 <div role="group" aria-label="Playback">
@@ -50,12 +53,12 @@
     max={inspector.lastStep}
     value={inspector.step}
     aria-label="Step"
-    aria-valuetext="Step {inspector.step + 1} of {inspector.columns.length}"
+    aria-valuetext="Step {position}"
     oninput={(event) => {
       inspector.seek(event.currentTarget.valueAsNumber);
     }}
   />
-  <output>{inspector.step + 1} of {inspector.columns.length}</output>
+  <output>{position}</output>
 </div>
 
 <style>

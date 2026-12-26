@@ -70,6 +70,10 @@ func firstObservation(run trace.Run, job string) string {
 
 func printBatch(out io.Writer, run trace.Run) error {
 	workload, summary := run.Workload, run.Summary
+	latency := "not measured"
+	if summary.LatencySamples > 0 {
+		latency = fmt.Sprintf("p50 %s, p95 %s", microseconds(summary.LatencyP50US), microseconds(summary.LatencyP95US))
+	}
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	rows := [][2]string{
 		{"policy", string(run.Policy)},
@@ -79,7 +83,7 @@ func printBatch(out io.Writer, run trace.Run) error {
 		{"jobs per second", strconv.FormatFloat(summary.JobsPerSecond, 'f', 1, 64)},
 		{"attempts", fmt.Sprintf("%d (%d retries)", summary.Attempts, summary.Retries)},
 		{"done / dead / open", fmt.Sprintf("%d / %d / %d", summary.Done, summary.Dead, summary.Open)},
-		{"claim to ack", fmt.Sprintf("p50 %s, p95 %s", microseconds(summary.LatencyP50US), microseconds(summary.LatencyP95US))},
+		{"claim to ack", latency},
 		{"queue lock wait", fmt.Sprintf("total %s, p95 %s", microseconds(summary.QueueLockWaitUS), microseconds(summary.QueueLockWaitP95))},
 		{"stale results", strconv.Itoa(summary.StaleAcks)},
 		{"missing records", strconv.Itoa(summary.MissingJobs)},

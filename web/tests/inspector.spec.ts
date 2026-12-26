@@ -247,6 +247,8 @@ test('a finished batch that is repeated still opens', async ({ page, serve }) =>
   await expect(page.getByText('cover only the last session')).toBeVisible();
   await reveal(page);
   await expect(page.getByText('Each ledger holds 1 entry.')).toBeVisible();
+  await expect(position(page)).toHaveText('0 of 0');
+  await expect(page.getByRole('row', { name: 'Claim to ack, p50' })).toContainText('not measured');
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
 });
 

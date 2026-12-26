@@ -9,11 +9,13 @@
     comparison.left.indexed.run,
     ...(comparison.right ? [comparison.right.indexed.run] : []),
   ]);
+  const latency = (summary: Summary, value: number) =>
+    summary.latency_samples > 0 ? formatDuration(value) : 'not measured';
   const rows: [string, (summary: Summary) => string][] = [
     ['Jobs per second', (summary) => summary.jobs_per_second.toFixed(1)],
     ['Retries', (summary) => String(summary.retries)],
-    ['Claim to ack, p50', (summary) => formatDuration(summary.latency_p50_us)],
-    ['Claim to ack, p95', (summary) => formatDuration(summary.latency_p95_us)],
+    ['Claim to ack, p50', (summary) => latency(summary, summary.latency_p50_us)],
+    ['Claim to ack, p95', (summary) => latency(summary, summary.latency_p95_us)],
     ['Queue lock wait', (summary) => formatDuration(summary.queue_lock_wait_us)],
     ['Stale results', (summary) => String(summary.stale_acks)],
     ['Dead-lettered', (summary) => String(summary.dead)],
