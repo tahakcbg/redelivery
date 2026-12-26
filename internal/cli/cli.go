@@ -129,7 +129,11 @@ func demo(ctx context.Context, args []string, streams Streams) error {
 	} else if len(positional) > 0 {
 		return usageError{"demo takes no arguments"}
 	}
-	if err := errors.Join(checkPort(*port), checkDestination(*path)); err != nil {
+	if err := checkPort(*port); err != nil {
+		return err
+	}
+	destination, err := resolveDestination(*path, "")
+	if err != nil {
 		return err
 	}
 	runs, err := scenarioRuns(ctx, trace.Faults, trace.Policies)
@@ -137,7 +141,7 @@ func demo(ctx context.Context, args []string, streams Streams) error {
 		return err
 	}
 	document := newDocument(runs)
-	if err := publish(document, *path, streams); err != nil {
+	if err := publish(document, destination, streams); err != nil {
 		return err
 	}
 	name := "demo"
@@ -170,14 +174,15 @@ func runScenarios(ctx context.Context, args []string, streams Streams) error {
 	if err != nil {
 		return err
 	}
-	if err := checkDestination(*path); err != nil {
+	destination, err := resolveDestination(*path, "")
+	if err != nil {
 		return err
 	}
 	runs, err := scenarioRuns(ctx, faults, policies)
 	if err != nil {
 		return err
 	}
-	return publish(newDocument(runs), *path, streams)
+	return publish(newDocument(runs), destination, streams)
 }
 
 func scenarioRuns(ctx context.Context, faults []trace.Fault, policies []trace.Policy) ([]trace.Run, error) {
@@ -243,7 +248,8 @@ func runBatch(ctx context.Context, abort <-chan struct{}, args []string, streams
 		}
 		defer func() { err = errors.Join(err, os.RemoveAll(root)) }()
 	}
-	if err := checkDestination(*path); err != nil {
+	destination, err := resolveDestination(*path, root)
+	if err != nil {
 		return err
 	}
 	var runs []trace.Run
@@ -261,7 +267,7 @@ func runBatch(ctx context.Context, abort <-chan struct{}, args []string, streams
 	if len(runs) == 0 {
 		return errInterrupted
 	}
-	if err := publish(newDocument(runs), *path, streams); err != nil {
+	if err := publish(newDocument(runs), destination, streams); err != nil {
 		return err
 	}
 	if len(runs) == len(policies) && runs[len(runs)-1].Status == trace.Complete {

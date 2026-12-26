@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -41,7 +44,9 @@ func prepare(t *testing.T, args ...string) *program {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &program{command: exec.CommandContext(t.Context(), executable, args...), temporary: t.TempDir()}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*deadline)
+	t.Cleanup(cancel)
+	p := &program{command: exec.CommandContext(ctx, executable, args...), temporary: t.TempDir()}
 	p.command.Env = append(os.Environ(), runAsProgram+"=1", "GORACE=atexit_sleep_ms=0", "TMPDIR="+p.temporary)
 	p.command.Stdout = &p.stdout
 	p.command.Stderr = &p.stderr
@@ -241,9 +246,99 @@ func TestUnwritableTracePathFails(t *testing.T) {
 		}
 	}
 	p, code := execute(t, "run", "none", "--trace", t.TempDir())
-	if code != 1 || !strings.Contains(p.stdout.String(), "ENTRIES") {
-		t.Errorf("exit %d, want 1 after printing results: %s", code, p.stdout.String())
+	if code != 2 || !strings.Contains(p.stderr.String(), "not a regular file") || p.stdout.Len() > 0 {
+		t.Errorf("exit %d with %q after printing %q, want 2 before running", code, p.stderr.String(), p.stdout.String())
 	}
+}
+
+func snapshot(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := make(map[string]string)
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		files[path] = string(content)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestTraceNeverReplacesBatchState(t *testing.T) {
+	directory := t.TempDir()
+	data := filepath.Join(directory, "state")
+	batch := []string{"batch", "--jobs", "4", "--workers", "1", "--fault-rate", "0", "--data", data}
+	if p, code := execute(t, batch...); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.stderr.String())
+	}
+	keyed, unkeyed := filepath.Join(data, "keyed"), filepath.Join(data, "unkeyed")
+	folderLink, fileLink := filepath.Join(directory, "folder"), filepath.Join(directory, "trace.json")
+	if err := errors.Join(os.Symlink(keyed, folderLink), os.Symlink(filepath.Join(keyed, "ledger.db"), fileLink)); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, data)
+
+	onlyKeyed := append(slices.Clone(batch), "--policy", "keyed")
+	tests := map[string]struct {
+		command []string
+		path    string
+	}{
+		"queue":            {batch, filepath.Join(keyed, "queue.db")},
+		"ledger":           {batch, filepath.Join(unkeyed, "ledger.db")},
+		"manifest":         {batch, filepath.Join(keyed, "workload.json")},
+		"write-ahead log":  {batch, filepath.Join(keyed, "queue.db-wal")},
+		"shared memory":    {batch, filepath.Join(keyed, "ledger.db-shm")},
+		"rollback journal": {batch, filepath.Join(keyed, "ledger.db-journal")},
+		"other policy":     {onlyKeyed, filepath.Join(unkeyed, "queue.db")},
+		"unclean path":     {batch, data + "/keyed/../unkeyed/./queue.db"},
+		"other case":       {batch, filepath.Join(keyed, "Queue.DB")},
+		"linked folder":    {batch, filepath.Join(folderLink, "queue.db")},
+		"linked file":      {batch, fileLink},
+		"run command":      {[]string{"run", "none"}, filepath.Join(keyed, "workload.json")},
+		"demo command":     {[]string{"demo"}, filepath.Join(unkeyed, "ledger.db")},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			p, code := execute(t, append(slices.Clone(test.command), "--trace", test.path)...)
+			if code != 2 || !strings.Contains(p.stderr.String(), "batches keep their state there") || p.stdout.Len() > 0 {
+				t.Errorf("exit %d with %q, want 2 before running", code, p.stderr.String())
+			}
+			if !maps.Equal(before, snapshot(t, data)) {
+				t.Error("batch state changed")
+			}
+		})
+	}
+
+	for _, path := range []string{filepath.Join(data, "trace.json"), filepath.Join(keyed, "trace.json"), filepath.Join(directory, "queue.db")} {
+		p, code := execute(t, append(slices.Clone(batch), "--trace", path)...)
+		if code != 0 {
+			t.Fatalf("%s: exit %d: %s", path, code, p.stderr.String())
+		}
+		for _, run := range loadTrace(t, path).Runs {
+			if !run.Resumed || run.Summary.Entries != 4 || run.Summary.Done != 4 {
+				t.Errorf("%s: resumed %t with %d done and %d entries, want 4 of each", run.ID, run.Resumed, run.Summary.Done, run.Summary.Entries)
+			}
+		}
+	}
+}
+
+func TestTraceIsWrittenThroughALink(t *testing.T) {
+	directory := t.TempDir()
+	target, link := filepath.Join(directory, "target.json"), filepath.Join(directory, "link.json")
+	if err := errors.Join(os.WriteFile(target, nil, 0o600), os.Symlink(target, link)); err != nil {
+		t.Fatal(err)
+	}
+	if p, code := execute(t, "run", "none", "--trace", link); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.stderr.String())
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("link was replaced: %v", err)
+	}
+	loadTrace(t, target)
 }
 
 func TestBatchReplacesAnUnexpectedlyKilledWorker(t *testing.T) {
