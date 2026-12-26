@@ -113,7 +113,7 @@ func TestDamagedWorkspacesAreRefusedUnchanged(t *testing.T) {
 			execSQL(t, d+"/ledger.db", "DELETE FROM entries")
 		}, "marks req-00001 done, but the ledger has no entry"},
 		"queue reset": {func(t *testing.T, d string) {
-			execSQL(t, d+"/queue.db", "DELETE FROM attempts; UPDATE jobs SET state = 'pending', attempts = 0")
+			execSQL(t, d+"/queue.db", "DELETE FROM attempts; UPDATE jobs SET state = 'pending', attempts = 0, available_at = 0")
 		}, "1 entries for req-00001, but the queue records 0 attempts"},
 		"job lost": {func(t *testing.T, d string) {
 			execSQL(t, d+"/queue.db", "DELETE FROM attempts WHERE job_id = 'req-00004'; DELETE FROM jobs WHERE position = 4")

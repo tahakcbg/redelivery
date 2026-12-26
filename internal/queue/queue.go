@@ -76,6 +76,13 @@ const (
 				END, FALSE)
 					THEN format('is %s after %d of %d attempts, but the last one is %s',
 						state, attempts, max_attempts, coalesce(latest.outcome, 'open'))
+				WHEN NOT CASE
+					WHEN state = 'leased' THEN available_at - latest.claimed_at BETWEEN ?2 AND ?2 + 1
+					WHEN state = 'pending' AND attempts > 0 THEN available_at - latest.finished_at BETWEEN ?3 AND ?3 + 1
+					WHEN state = 'pending' THEN available_at = (SELECT min(available_at) FROM jobs WHERE state = 'pending' AND attempts = 0)
+					ELSE TRUE
+				END
+					THEN 'is due at a time that its history does not explain'
 			END AS problem
 			FROM jobs
 			LEFT JOIN history ON history.job_id = jobs.id
@@ -152,14 +159,14 @@ func start(ctx context.Context, db *sql.DB, path string, busyTimeout time.Durati
 	return &Queue{db: db, statements: statements, gate: gate}, nil
 }
 
-// Check rejects a queue that this package cannot have written: every job must
-// allow maxAttempts, and its state must follow from its recorded attempts.
-func (q *Queue) Check(ctx context.Context, maxAttempts int) error {
+// Check rejects a queue whose jobs do not follow from their recorded attempts,
+// given the limit, lease and retry delay that were used to write it.
+func (q *Queue) Check(ctx context.Context, maxAttempts int, lease, retryDelay time.Duration) error {
 	if err := sqlite.Check(ctx, q.db); err != nil {
 		return fmt.Errorf("queue is damaged: %w", err)
 	}
 	var id, problem string
-	err := q.db.QueryRowContext(ctx, findProblem, maxAttempts).Scan(&id, &problem)
+	err := q.db.QueryRowContext(ctx, findProblem, maxAttempts, lease.Microseconds(), retryDelay.Microseconds()).Scan(&id, &problem)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

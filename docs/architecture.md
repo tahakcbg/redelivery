@@ -73,11 +73,11 @@ No worker starts until every selected policy has passed these checks:
 
 - Both files pass SQLite's integrity and foreign key checks.
 - `queue.db` holds exactly the workload of this command, with its attempt limit.
-- Each job's attempts are numbered without gaps, none follows an attempt that ended the job, and the last one agrees with the job's state.
+- Each job's attempts are numbered without gaps, none follows an attempt that ended the job, and the last one agrees with the job's state and due time.
 - Each entry in `ledger.db` belongs to a job, has its units, and has the job's key or no key, as the policy requires.
 - No job has more entries than attempts, and no acknowledged job lacks one.
 
-If a check fails, the batch stops, names the problem and repairs nothing. The checks cover states the lab cannot have produced. They cannot detect an edit that leaves both files consistent.
+If a check fails, the batch stops, names the problem and repairs nothing. The checks cannot detect an edit that leaves both files consistent.
 
 The two directories share no transaction. With `--policy both`, the unkeyed run finishes before the keyed one starts. An interruption between them leaves the first directory finished and the second in its *preparing* state, and repeating the command continues from there.
 

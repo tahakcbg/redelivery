@@ -70,7 +70,7 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Every policy is checked and locked before any worker starts | `TestEveryWorkspaceIsCheckedBeforeAnyRuns`, `TestWaitingPolicyStaysLocked`, `TestCancellationDuringChecksStartsNothing` |
 | A run stopped between two policies resumes | `TestInterruptionBetweenPoliciesIsResumed` |
 | Missing, empty, damaged or contradicting state is refused, and its records are kept | `TestDamagedWorkspacesAreRefusedUnchanged`, `TestInaccessibleStateIsRefusedAndKept` |
-| Wrong keys, units, attempt limits, attempt histories and job states are refused unchanged | `TestContradictingStoresAreRefusedUnchanged` |
+| Wrong keys, units, attempt limits, attempt histories, job states and due times are refused unchanged | `TestContradictingStoresAreRefusedUnchanged` |
 | An entry whose acknowledgement was lost is retried, and only a key prevents a second one | `TestLostAcknowledgementIsRetriedOnResume` |
 | An interrupted preparation is finished | `TestInterruptedPreparationIsFinished`, `TestEmptyWorkloadRecordStartsANewBatch` |
 | A trace cannot replace batch state under any path or link, even in a partly prepared directory | `TestTraceNeverReplacesBatchState`, `TestTraceNeverReplacesAnIncompleteWorkspace`, `TestTraceCannotTakeThePlaceOfAPolicyDirectory` |

@@ -87,7 +87,8 @@ func (s *site) audit(ctx context.Context, expected []trace.Job) ([]trace.Job, er
 // verify also requires that both stores can belong to one run of the workload.
 // A resumed run would add to anything it accepts here.
 func (s *site) verify(ctx context.Context, workload manifest) ([]trace.Job, error) {
-	if err := s.queue.Check(ctx, workload.Batch.MaxAttempts); err != nil {
+	batch := workload.Batch
+	if err := s.queue.Check(ctx, batch.MaxAttempts, batch.Lease, batchRetryDelay); err != nil {
 		return nil, err
 	}
 	if err := s.ledger.Check(ctx); err != nil {
@@ -97,7 +98,7 @@ func (s *site) verify(ctx context.Context, workload manifest) ([]trace.Job, erro
 	if err != nil {
 		return nil, err
 	}
-	stored, err := s.match(ctx, workload.Batch.Workload(), totals)
+	stored, err := s.match(ctx, batch.Workload(), totals)
 	if err != nil {
 		return nil, err
 	}

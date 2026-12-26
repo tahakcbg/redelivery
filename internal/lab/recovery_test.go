@@ -18,8 +18,8 @@ import (
 var retriedBatch = lab.Batch{Seed: 1, Jobs: 4, Workers: 1, MaxAttempts: 3, Lease: time.Second}
 
 const loseFirstAcknowledgement = `
-	UPDATE attempts SET outcome = NULL, finished_at = NULL WHERE job_id = 'req-00001';
-	UPDATE jobs SET state = 'leased', available_at = 0,
+	UPDATE attempts SET outcome = NULL, finished_at = NULL, claimed_at = 0 WHERE job_id = 'req-00001';
+	UPDATE jobs SET state = 'leased', available_at = 1000000,
 		token = (SELECT token FROM attempts WHERE job_id = 'req-00001') WHERE id = 'req-00001'`
 
 func TestContradictingStoresAreRefusedUnchanged(t *testing.T) {
@@ -88,6 +88,20 @@ func TestContradictingStoresAreRefusedUnchanged(t *testing.T) {
 			policy: trace.Keyed, database: "queue.db", message: "req-00001 is leased after 1 of 3 attempts",
 			damage: loseFirstAcknowledgement + "; UPDATE jobs SET token = 'other' WHERE id = 'req-00001'",
 		},
+		"lease that never ends": {
+			policy: trace.Keyed, database: "queue.db", message: "req-00001 is due at a time that its history does not explain",
+			damage: loseFirstAcknowledgement + "; UPDATE jobs SET available_at = 4000000000000000 WHERE id = 'req-00001'",
+		},
+		"retry that never comes": {
+			policy: trace.Keyed, database: "queue.db", message: "req-00002 is due at a time that its history does not explain",
+			damage: `UPDATE jobs SET state = 'pending', available_at = 4000000000000000 WHERE id = 'req-00002';
+				UPDATE attempts SET outcome = 'released' WHERE job_id = 'req-00002'`,
+		},
+		"first attempt that never comes": {
+			policy: trace.Keyed, database: "queue.db", message: "req-00002 is due at a time that its history does not explain",
+			damage: `DELETE FROM attempts;
+				UPDATE jobs SET state = 'pending', attempts = 0, available_at = iif(id = 'req-00002', 4000000000000000, 0)`,
+		},
 		"attempt of an unknown job": {
 			policy: trace.Keyed, database: "queue.db", message: "1 rows refer to rows that do not exist",
 			damage: "INSERT INTO attempts VALUES ('req-9', 1, 'token', 'worker', 0, NULL, NULL)",
@@ -99,7 +113,9 @@ func TestContradictingStoresAreRefusedUnchanged(t *testing.T) {
 			runBatch(t.Context(), t, retriedBatch, directory, ignoreProgress)
 			execSQL(t, filepath.Join(directory, test.database), test.damage)
 			before := readFiles(t, directory)
-			_, err := tryBatch(t.Context(), testLab(t), retriedBatch, directory, ignoreProgress)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			_, err := tryBatch(ctx, testLab(t), retriedBatch, directory, ignoreProgress)
 			if err == nil || !strings.Contains(err.Error(), test.message) || !strings.Contains(err.Error(), "cannot use "+directory) {
 				t.Errorf("error = %v, want one about %s with %q", err, directory, test.message)
 			}
