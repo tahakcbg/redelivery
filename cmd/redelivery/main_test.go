@@ -71,6 +71,16 @@ func execute(t *testing.T, args ...string) (program *program, code int) {
 	return p, p.wait(t)
 }
 
+// signal needs distinct signals: the kernel may merge two equal pending ones.
+func (p *program) signal(t *testing.T, signals ...os.Signal) {
+	t.Helper()
+	for _, signal := range signals {
+		if err := p.command.Process.Signal(signal); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func (p *program) expectNoTemporaryFiles(t *testing.T) {
 	t.Helper()
 	left, err := os.ReadDir(p.temporary)
@@ -110,6 +120,18 @@ func countRows(t *testing.T, path, query string) int {
 		return 0
 	}
 	return rows
+}
+
+func execSQL(t *testing.T, path, statement string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(t.Context(), statement)
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func children(t *testing.T, parent int) []int {
@@ -519,11 +541,11 @@ func TestSignalsStopWorkersAndBatchResumes(t *testing.T) {
 
 func TestStuckWorkersDoNotBlockShutdown(t *testing.T) {
 	tests := map[string]struct {
-		signals int
+		signals []os.Signal
 		limit   time.Duration
 	}{
-		"second signal": {signals: 2, limit: 4 * time.Second},
-		"deadline":      {signals: 1, limit: deadline},
+		"second signal": {[]os.Signal{syscall.SIGINT, syscall.SIGTERM}, 4 * time.Second},
+		"deadline":      {[]os.Signal{syscall.SIGINT}, deadline},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -542,12 +564,7 @@ func TestStuckWorkersDoNotBlockShutdown(t *testing.T) {
 				t.Fatal(err)
 			}
 			signalled := time.Now()
-			for range test.signals {
-				if err := batch.command.Process.Signal(syscall.SIGINT); err != nil {
-					t.Fatal(err)
-				}
-				time.Sleep(20 * pollInterval)
-			}
+			batch.signal(t, test.signals...)
 			if code := batch.wait(t); code != 130 {
 				t.Errorf("exit %d with %q, want 130", code, batch.stderr.String())
 			}
@@ -560,6 +577,127 @@ func TestStuckWorkersDoNotBlockShutdown(t *testing.T) {
 			batch.expectNoTemporaryFiles(t)
 			if status := loadTrace(t, path).Runs[0].Status; status != trace.Interrupted {
 				t.Errorf("trace status = %s, want interrupted", status)
+			}
+		})
+	}
+}
+
+func holdGate(t *testing.T, queue string) (release func()) {
+	t.Helper()
+	gate, err := os.Open(queue + "-gate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(gate.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := gate.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func holdWriteLock(t *testing.T, queue string) (release func()) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+queue+"?_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := errors.Join(held.Rollback(), db.Close()); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// Every worker of a resumed batch starts with a claim, so while the test holds
+// the lock no worker can get past that point or learn that it should stop.
+func TestShutdownWhileWorkersWaitForTheQueue(t *testing.T) {
+	const jobs = 600
+	first, both := []os.Signal{syscall.SIGINT}, []os.Signal{syscall.SIGINT, syscall.SIGTERM}
+	tests := map[string]struct {
+		hold     func(*testing.T, string) func()
+		signals  []os.Signal
+		stop     bool
+		released bool
+		atLeast  time.Duration
+		limit    time.Duration
+	}{
+		"gate opens after the first signal":       {hold: holdGate, signals: first, released: true, limit: 4 * time.Second},
+		"database opens after the first signal":   {hold: holdWriteLock, signals: first, released: true, limit: 4 * time.Second},
+		"gate stays closed":                       {hold: holdGate, signals: first, limit: 9 * time.Second},
+		"database stays locked":                   {hold: holdWriteLock, signals: first, limit: 9 * time.Second},
+		"second signal at the gate":               {hold: holdGate, signals: both, limit: 4 * time.Second},
+		"second signal at the database":           {hold: holdWriteLock, signals: both, limit: 4 * time.Second},
+		"frozen worker outlasts the grace period": {hold: holdGate, signals: first, stop: true, atLeast: 10 * time.Second, limit: deadline},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			data := t.TempDir()
+			path := filepath.Join(data, "trace.json")
+			queue, ledger := filepath.Join(data, "keyed", "queue.db"), filepath.Join(data, "keyed", "ledger.db")
+			args := []string{
+				"batch", "--jobs", strconv.Itoa(jobs), "--workers", "2", "--fault-rate", "0", "--policy", "keyed", "--lease", "1s", "--data", data, "--trace", path,
+			}
+			if p, code := execute(t, args...); code != 0 {
+				t.Fatalf("exit %d: %s", code, p.stderr.String())
+			}
+			execSQL(t, queue, "DELETE FROM attempts; UPDATE jobs SET state = 'pending', attempts = 0, available_at = 0")
+			execSQL(t, ledger, "DELETE FROM entries")
+
+			release := test.hold(t, queue)
+			batch := prepare(t, args...)
+			if err := batch.command.Start(); err != nil {
+				t.Fatal(err)
+			}
+			var workers []int
+			eventually(t, "both workers are running", func() bool {
+				workers = children(t, batch.command.Process.Pid)
+				return len(workers) == 2
+			})
+			if test.stop {
+				if err := syscall.Kill(workers[0], syscall.SIGSTOP); err != nil {
+					t.Fatal(err)
+				}
+			}
+			signalled := time.Now()
+			batch.signal(t, test.signals...)
+			if test.released {
+				release()
+			}
+			if code := batch.wait(t); code != 130 {
+				t.Errorf("exit %d with %q, want 130", code, batch.stderr.String())
+			}
+			if elapsed := time.Since(signalled); elapsed < test.atLeast || elapsed > test.limit {
+				t.Errorf("shutdown took %s, want %s to %s", elapsed, test.atLeast, test.limit)
+			}
+			for _, pid := range workers {
+				eventually(t, "worker exits", func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) })
+			}
+			run := loadTrace(t, path).Runs[0]
+			if run.Status != trace.Interrupted {
+				t.Errorf("trace status = %s, want interrupted", run.Status)
+			}
+			if !test.released {
+				if len(run.Events) != 0 {
+					t.Errorf("%d events while the queue was locked, want none", len(run.Events))
+				}
+				release()
+			}
+
+			resumed, code := execute(t, args...)
+			if code != 0 {
+				t.Fatalf("resume exited %d: %s", code, resumed.stderr.String())
+			}
+			if run := loadTrace(t, path).Runs[0]; run.Summary.Done != jobs || run.Summary.Entries != jobs || run.Summary.MissingJobs != 0 {
+				t.Errorf("%d done with %d entries and %d missing, want %d, %d and 0",
+					run.Summary.Done, run.Summary.Entries, run.Summary.MissingJobs, jobs, jobs)
 			}
 		})
 	}
