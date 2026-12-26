@@ -47,8 +47,8 @@ race:
 	go test -race ./...
 
 fuzz:
-	go test ./internal/trace -run '^$$' -fuzz FuzzDecode -fuzztime $(FUZZTIME)
-	go test ./internal/queue -run '^$$' -fuzz FuzzQueueMatchesModel -fuzztime $(FUZZTIME)
+	go test ./internal/trace -run '^$$' -fuzz FuzzDecode -fuzztime $(FUZZTIME) -fuzzminimizetime 10x
+	go test ./internal/queue -run '^$$' -fuzz FuzzQueueMatchesModel -fuzztime $(FUZZTIME) -fuzzminimizetime 10x
 
 browser: build
 	cd web && npx playwright install chromium-headless-shell
