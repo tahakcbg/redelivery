@@ -20,4 +20,13 @@ printf '%s\n' "$description" | grep -Eiq '^(update|updates|changes|misc|stuff|wi
   fail 'description is too vague'
 printf '%s\n' "$description" | grep -Eq '^(added|adds|adding|fixed|fixes|fixing|updated|updates|updating|removed|removes|removing|changed|changes|changing) ' &&
   fail 'use the imperative mood'
+footer=$(sed -n '3,$p' "$1" | grep -E '^BREAKING[ -]CHANGE' || true)
+breaking=false
+printf '%s\n' "$subject" | grep -Eq '^[^:]*!: ' && breaking=true
+if [ -n "$footer" ]; then
+  printf '%s\n' "$footer" | grep -Evq '^BREAKING CHANGE: [^ ]' && fail 'write the footer as "BREAKING CHANGE: description"'
+  $breaking || fail 'mark a breaking change with ! before the colon'
+elif $breaking; then
+  fail 'describe a breaking change in a "BREAKING CHANGE:" footer'
+fi
 case $separator in '' | '#'*) ;; *) fail 'separate the subject and body with a blank line' ;; esac

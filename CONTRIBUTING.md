@@ -40,7 +40,7 @@ type(scope): imperative description
 - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `style`, `chore`, `revert`.
 - The scope is required, lowercase and names the affected part, such as `queue` or `inspector`.
 - The subject is at most 72 ASCII characters, in the imperative mood, without a trailing period.
-- Mark breaking changes with `!` and a `BREAKING CHANGE:` footer.
+- A breaking change needs both `!` before the colon and a `BREAKING CHANGE: description` footer.
 - Add a body only to explain a decision the diff does not.
 
 Each commit makes one coherent change, includes its tests and passes the checks. Keep refactoring and formatting apart from behavior changes.
