@@ -316,30 +316,49 @@ func readManifest(path string) (content []byte, err error) {
 }
 
 // HoldsState reports whether writing to path would replace a file of a batch
-// workspace, either under root or in any directory that already has a database.
+// workspace, either under root or in any directory that already is one.
 func HoldsState(path, root string) (bool, error) {
 	name, directory := filepath.Base(path), filepath.Dir(path)
 	parent, err := os.Stat(directory)
 	if err != nil {
 		return false, err
 	}
-	if holder, err := os.Stat(root); err == nil && os.SameFile(parent, holder) && slices.ContainsFunc(trace.Policies, func(policy trace.Policy) bool {
+	within := func(holder string) bool {
+		info, err := os.Stat(holder)
+		return root != "" && err == nil && os.SameFile(parent, info)
+	}
+	if within(root) && slices.ContainsFunc(trace.Policies, func(policy trace.Policy) bool {
 		return strings.EqualFold(string(policy), name)
 	}) {
 		return true, nil
 	}
-	if !slices.ContainsFunc(reservedFiles, func(reserved string) bool {
-		return strings.EqualFold(reserved, name)
-	}) {
+	if !slices.ContainsFunc(reservedFiles, func(reserved string) bool { return strings.EqualFold(reserved, name) }) {
 		return false, nil
 	}
-	for _, policy := range trace.Policies {
-		if workspace, err := os.Stat(filepath.Join(root, string(policy))); err == nil && root != "" && os.SameFile(parent, workspace) {
-			return true, nil
-		}
-	}
-	return slices.ContainsFunc(databases, func(database string) bool {
-		_, err := os.Lstat(filepath.Join(directory, database))
-		return err == nil
+	return slices.ContainsFunc(trace.Policies, func(policy trace.Policy) bool {
+		return within(filepath.Join(root, string(policy)))
+	}) || slices.ContainsFunc(reservedFiles, func(reserved string) bool {
+		return isState(filepath.Join(directory, reserved))
 	}), nil
+}
+
+// isState treats every existing file as state unless it is a saved trace, so a
+// damaged workspace stays protected too.
+func isState(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	if !info.Mode().IsRegular() {
+		return true
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return true
+	}
+	var header struct {
+		Format string `json:"format"`
+	}
+	err = json.NewDecoder(file).Decode(&header)
+	return errors.Join(err, file.Close()) != nil || header.Format != trace.Format
 }

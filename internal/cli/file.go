@@ -40,18 +40,25 @@ func resolveDestination(path, data string) (string, error) {
 	if info, err := os.Stat(resolved); err == nil && !info.Mode().IsRegular() {
 		return "", usageError{fmt.Sprintf("cannot save a trace to %s: it is not a regular file", path)}
 	}
-	reserved, err := lab.HoldsState(resolved, data)
-	if err != nil {
-		return "", fmt.Errorf("save trace: %w", err)
-	}
-	if reserved {
-		return "", usageError{fmt.Sprintf("cannot save a trace to %s: batches keep their state there", path)}
+	if err := refuseState(resolved, data); err != nil {
+		return "", err
 	}
 	probe, err := os.CreateTemp(filepath.Dir(resolved), ".redelivery-*")
 	if err != nil {
 		return "", fmt.Errorf("save trace: %w", err)
 	}
 	return resolved, errors.Join(probe.Close(), os.Remove(probe.Name()))
+}
+
+func refuseState(path, data string) error {
+	reserved, err := lab.HoldsState(path, data)
+	if err != nil {
+		return fmt.Errorf("save trace: %w", err)
+	}
+	if reserved {
+		return usageError{fmt.Sprintf("cannot save a trace to %s: batches keep their state there", path)}
+	}
+	return nil
 }
 
 func saveTrace(path string, document trace.Document) (err error) {
@@ -65,6 +72,9 @@ func saveTrace(path string, document trace.Document) (err error) {
 		}
 	}()
 	if err := errors.Join(trace.Encode(file, document), file.Chmod(0o644), file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	if err := refuseState(path, ""); err != nil {
 		return err
 	}
 	return os.Rename(file.Name(), path)

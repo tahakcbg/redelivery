@@ -326,6 +326,68 @@ func TestTraceNeverReplacesBatchState(t *testing.T) {
 	}
 }
 
+func TestTraceNeverReplacesAnIncompleteWorkspace(t *testing.T) {
+	const record = `{"policy":"keyed","batch":{"seed":1,"jobs":1,"workers":1,"fault_rate":0,"max_attempts":5,"lease":2000000000}`
+	tests := map[string]struct{ existing, content string }{
+		"preparing":              {"workload.json", record + `,"preparing":true}`},
+		"ready, databases gone":  {"workload.json", record + "}"},
+		"damaged record":         {"workload.json", record[:40]},
+		"unfinished draft":       {"workload.json.draft", record + "}"},
+		"only a write-ahead log": {"queue.db-wal", "wal"},
+		"only a gate":            {"queue.db-gate", ""},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			directory, alias := filepath.Join(root, "keyed"), filepath.Join(root, "alias")
+			if err := errors.Join(os.Mkdir(directory, 0o700), os.Symlink(directory, alias),
+				os.WriteFile(filepath.Join(directory, test.existing), []byte(test.content), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			before := snapshot(t, directory)
+			for _, path := range []string{
+				filepath.Join(directory, "workload.json"), filepath.Join(directory, test.existing), filepath.Join(directory, "ledger.db-journal"),
+				filepath.Join(alias, "workload.json"), directory + "/../keyed/./WORKLOAD.json",
+			} {
+				p, code := execute(t, "run", "none", "--trace", path)
+				if code != 2 || !strings.Contains(p.stderr.String(), "batches keep their state there") || p.stdout.Len() > 0 {
+					t.Errorf("%s: exit %d with %q, want 2 before running", path, code, p.stderr.String())
+				}
+			}
+			if !maps.Equal(before, snapshot(t, directory)) {
+				t.Error("files changed")
+			}
+			if p, code := execute(t, "run", "none", "--trace", filepath.Join(directory, "trace.json")); code != 0 {
+				t.Errorf("unreserved name: exit %d with %q", code, p.stderr.String())
+			}
+		})
+	}
+}
+
+func TestTraceMayUseAReservedNameElsewhere(t *testing.T) {
+	directory := t.TempDir()
+	for _, name := range []string{"workload.json", "workload.json", "queue.db", "keyed"} {
+		if p, code := execute(t, "run", "none", "--trace", filepath.Join(directory, name)); code != 0 {
+			t.Errorf("%s: exit %d with %q", name, code, p.stderr.String())
+		}
+	}
+}
+
+func TestSavingATraceLeavesOtherHardLinksAlone(t *testing.T) {
+	directory := t.TempDir()
+	original, link := filepath.Join(directory, "original"), filepath.Join(directory, "trace.json")
+	if err := errors.Join(os.WriteFile(original, []byte("kept"), 0o600), os.Link(original, link)); err != nil {
+		t.Fatal(err)
+	}
+	if p, code := execute(t, "run", "none", "--trace", link); code != 0 {
+		t.Fatalf("exit %d: %s", code, p.stderr.String())
+	}
+	if content, err := os.ReadFile(original); err != nil || string(content) != "kept" {
+		t.Errorf("original holds %q, %v", content, err)
+	}
+	loadTrace(t, link)
+}
+
 func TestTraceCannotTakeThePlaceOfAPolicyDirectory(t *testing.T) {
 	for _, policy := range []string{"keyed", "unkeyed"} {
 		data := t.TempDir()
