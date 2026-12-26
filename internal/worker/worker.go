@@ -80,7 +80,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer) (err error) {
 }
 
 func (w *worker) runOnce(ctx context.Context) error {
-	claim, found, err := w.queue.Claim(ctx, w.config.Name, w.now(), w.config.Lease)
+	claim, found, err := w.queue.Claim(ctx, w.config.Name, w.now, w.config.Lease)
 	if err != nil {
 		return err
 	}
@@ -92,7 +92,7 @@ func (w *worker) runOnce(ctx context.Context) error {
 
 func (w *worker) runUntilDrained(ctx context.Context) error {
 	for !w.draining {
-		claim, found, err := w.queue.Claim(ctx, w.config.Name, w.now(), w.config.Lease)
+		claim, found, err := w.queue.Claim(ctx, w.config.Name, w.now, w.config.Lease)
 		if err != nil {
 			return err
 		}
@@ -131,7 +131,7 @@ func (w *worker) waitForWork(ctx context.Context) (open bool, err error) {
 }
 
 func (w *worker) reap(ctx context.Context) error {
-	exhausted, err := w.queue.ReapExhausted(ctx, w.now())
+	exhausted, err := w.queue.ReapExhausted(ctx, w.now)
 	if err != nil {
 		return err
 	}
@@ -166,18 +166,17 @@ func (w *worker) process(ctx context.Context, claim queue.Claim) error {
 func (w *worker) settle(ctx context.Context, claim queue.Claim, response response) error {
 	ctx, cancel := context.WithTimeout(ctx, settleTimeout)
 	defer cancel()
-	now := w.now()
 	kind, detail := trace.Acknowledged, ""
 	var err error
 	switch response.verdict {
 	case accepted:
-		err = w.queue.Acknowledge(ctx, claim, now)
+		err = w.queue.Acknowledge(ctx, claim, w.now)
 	case refused:
 		kind, detail = trace.Dead, "receiver refused the request"
-		err = w.queue.Reject(ctx, claim, now)
+		err = w.queue.Reject(ctx, claim, w.now)
 	case unknown:
 		var state queue.State
-		state, err = w.queue.Release(ctx, claim, now, now.Add(w.config.RetryDelay))
+		state, err = w.queue.Release(ctx, claim, w.now, w.config.RetryDelay)
 		kind, detail = trace.Released, "retry scheduled"
 		if state == queue.Dead {
 			kind, detail = trace.Dead, "attempts exhausted"

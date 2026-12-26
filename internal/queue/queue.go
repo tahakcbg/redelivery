@@ -48,6 +48,10 @@ RETURNING id, units, attempts`
 
 var ErrStaleClaim = errors.New("claim is no longer current")
 
+// Clock is read after the write lock is held, so a lease never starts while its
+// claim is still waiting for another writer.
+type Clock func() time.Time
+
 type State string
 
 const (
@@ -112,9 +116,10 @@ func (q *Queue) Enqueue(ctx context.Context, jobs []Job, maxAttempts int, now ti
 	})
 }
 
-func (q *Queue) Claim(ctx context.Context, worker string, now time.Time, lease time.Duration) (claim Claim, found bool, err error) {
+func (q *Queue) Claim(ctx context.Context, worker string, clock Clock, lease time.Duration) (claim Claim, found bool, err error) {
 	claim.Token = rand.Text()
 	err = q.write(ctx, "claim", func(tx *sql.Tx) error {
+		now := clock()
 		err := tx.QueryRowContext(ctx, claimNext, claim.Token, now.Add(lease).UnixMicro(), now.UnixMicro()).
 			Scan(&claim.ID, &claim.Units, &claim.Attempt)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -140,19 +145,21 @@ func (q *Queue) Claim(ctx context.Context, worker string, now time.Time, lease t
 	return claim, true, nil
 }
 
-func (q *Queue) Acknowledge(ctx context.Context, claim Claim, now time.Time) error {
+func (q *Queue) Acknowledge(ctx context.Context, claim Claim, clock Clock) error {
 	return q.write(ctx, "acknowledge", func(tx *sql.Tx) error {
+		now := clock()
 		return settle(ctx, tx, claim, now, Done, now, "acknowledged")
 	})
 }
 
-func (q *Queue) Reject(ctx context.Context, claim Claim, now time.Time) error {
+func (q *Queue) Reject(ctx context.Context, claim Claim, clock Clock) error {
 	return q.write(ctx, "reject", func(tx *sql.Tx) error {
+		now := clock()
 		return settle(ctx, tx, claim, now, Dead, now, "rejected")
 	})
 }
 
-func (q *Queue) Release(ctx context.Context, claim Claim, now, retryAt time.Time) (State, error) {
+func (q *Queue) Release(ctx context.Context, claim Claim, clock Clock, delay time.Duration) (State, error) {
 	state := Pending
 	err := q.write(ctx, "release", func(tx *sql.Tx) error {
 		var maxAttempts int
@@ -162,14 +169,16 @@ func (q *Queue) Release(ctx context.Context, claim Claim, now, retryAt time.Time
 		if claim.Attempt >= maxAttempts {
 			state = Dead
 		}
-		return settle(ctx, tx, claim, now, state, retryAt, "released")
+		now := clock()
+		return settle(ctx, tx, claim, now, state, now.Add(delay), "released")
 	})
 	return state, err
 }
 
-func (q *Queue) ReapExhausted(ctx context.Context, now time.Time) ([]Claim, error) {
+func (q *Queue) ReapExhausted(ctx context.Context, clock Clock) ([]Claim, error) {
 	var reaped []Claim
 	err := q.write(ctx, "reap", func(tx *sql.Tx) error {
+		now := clock()
 		rows, err := tx.QueryContext(ctx, `
 			SELECT id, units, attempts, token FROM jobs
 			WHERE state = 'leased' AND available_at <= ? AND attempts = max_attempts`, now.UnixMicro())

@@ -69,7 +69,7 @@ func FuzzQueueMatchesModel(f *testing.F) {
 			switch operation % 6 {
 			case 0:
 				expected := reference.nextClaimable(now)
-				got, found, err := q.Claim(t.Context(), "worker", now, lease)
+				got, found, err := q.Claim(t.Context(), "worker", at(now), lease)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -92,17 +92,18 @@ func FuzzQueueMatchesModel(f *testing.F) {
 				var err error
 				switch operation % 6 {
 				case 1:
-					err = q.Acknowledge(t.Context(), claim, now)
+					err = q.Acknowledge(t.Context(), claim, at(now))
 				case 2:
 					state = queue.Dead
-					err = q.Reject(t.Context(), claim, now)
+					err = q.Reject(t.Context(), claim, at(now))
 				case 3:
-					availableAt = now.Add(100 * time.Millisecond)
+					const delay = 100 * time.Millisecond
+					availableAt = now.Add(delay)
 					state = queue.Pending
 					if claim.Attempt == reference.maxAttempts {
 						state = queue.Dead
 					}
-					_, err = q.Release(t.Context(), claim, now, availableAt)
+					_, err = q.Release(t.Context(), claim, at(now), delay)
 				}
 				if held && err != nil || !held && !errors.Is(err, queue.ErrStaleClaim) {
 					t.Fatalf("settling attempt %d of %s: %v, model holds claim: %t", claim.Attempt, claim.ID, err, held)
@@ -111,7 +112,7 @@ func FuzzQueueMatchesModel(f *testing.F) {
 					job.state, job.token, job.availableAt = state, "", availableAt
 				}
 			case 4:
-				reaped, err := q.ReapExhausted(t.Context(), now)
+				reaped, err := q.ReapExhausted(t.Context(), at(now))
 				if err != nil {
 					t.Fatal(err)
 				}

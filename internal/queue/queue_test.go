@@ -1,6 +1,7 @@
 package queue_test
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"sync"
@@ -8,11 +9,16 @@ import (
 	"time"
 
 	"github.com/tahakcbg/redelivery/internal/queue"
+	"github.com/tahakcbg/redelivery/internal/sqlite"
 )
 
 const lease = 2 * time.Second
 
 var epoch = time.UnixMicro(0)
+
+func at(moment time.Time) queue.Clock {
+	return func() time.Time { return moment }
+}
 
 func open(t *testing.T, path string) *queue.Queue {
 	t.Helper()
@@ -51,7 +57,7 @@ func enqueue(t *testing.T, q *queue.Queue, maxAttempts int, ids ...string) {
 
 func mustClaim(t *testing.T, q *queue.Queue, now time.Time) queue.Claim {
 	t.Helper()
-	claim, found, err := q.Claim(t.Context(), "worker", now, lease)
+	claim, found, err := q.Claim(t.Context(), "worker", at(now), lease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +69,7 @@ func mustClaim(t *testing.T, q *queue.Queue, now time.Time) queue.Claim {
 
 func expectNoClaim(t *testing.T, q *queue.Queue, now time.Time) {
 	t.Helper()
-	claim, found, err := q.Claim(t.Context(), "worker", now, lease)
+	claim, found, err := q.Claim(t.Context(), "worker", at(now), lease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,13 +108,13 @@ func TestLeaseHidesJobUntilExpiry(t *testing.T) {
 func TestSettlingRequiresCurrentUnexpiredClaim(t *testing.T) {
 	settle := map[string]func(*queue.Queue, queue.Claim, time.Time) error{
 		"acknowledge": func(q *queue.Queue, claim queue.Claim, now time.Time) error {
-			return q.Acknowledge(t.Context(), claim, now)
+			return q.Acknowledge(t.Context(), claim, at(now))
 		},
 		"reject": func(q *queue.Queue, claim queue.Claim, now time.Time) error {
-			return q.Reject(t.Context(), claim, now)
+			return q.Reject(t.Context(), claim, at(now))
 		},
 		"release": func(q *queue.Queue, claim queue.Claim, now time.Time) error {
-			_, err := q.Release(t.Context(), claim, now, now)
+			_, err := q.Release(t.Context(), claim, at(now), 0)
 			return err
 		},
 	}
@@ -135,13 +141,14 @@ func TestSettlingRequiresCurrentUnexpiredClaim(t *testing.T) {
 
 func TestReleaseDelaysRetryAndExhaustsAttempts(t *testing.T) {
 	q := fresh(t, 2, "a")
-	retryAt := epoch.Add(100 * time.Millisecond)
-	state, err := q.Release(t.Context(), mustClaim(t, q, epoch), epoch, retryAt)
+	const delay = 100 * time.Millisecond
+	retryAt := epoch.Add(delay)
+	state, err := q.Release(t.Context(), mustClaim(t, q, epoch), at(epoch), delay)
 	if err != nil || state != queue.Pending {
 		t.Fatalf("release = %s, %v, want pending", state, err)
 	}
 	expectNoClaim(t, q, retryAt.Add(-time.Microsecond))
-	state, err = q.Release(t.Context(), mustClaim(t, q, retryAt), retryAt, retryAt)
+	state, err = q.Release(t.Context(), mustClaim(t, q, retryAt), at(retryAt), delay)
 	if err != nil || state != queue.Dead {
 		t.Fatalf("release = %s, %v, want dead", state, err)
 	}
@@ -153,7 +160,7 @@ func TestReapBuriesOnlyExpiredFinalAttempts(t *testing.T) {
 	q := fresh(t, 1, "a", "b")
 	mustClaim(t, q, epoch)
 	mustClaim(t, q, epoch.Add(time.Second))
-	reaped, err := q.ReapExhausted(t.Context(), epoch.Add(lease))
+	reaped, err := q.ReapExhausted(t.Context(), at(epoch.Add(lease)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,11 +174,11 @@ func TestReapBuriesOnlyExpiredFinalAttempts(t *testing.T) {
 func TestNextAvailableTracksOpenJobs(t *testing.T) {
 	q := fresh(t, 2, "a")
 	claim := mustClaim(t, q, epoch)
-	at, open, err := q.NextAvailable(t.Context())
-	if err != nil || !open || !at.Equal(epoch.Add(lease)) {
-		t.Errorf("next = %s, %t, %v, want lease expiry", at, open, err)
+	next, open, err := q.NextAvailable(t.Context())
+	if err != nil || !open || !next.Equal(epoch.Add(lease)) {
+		t.Errorf("next = %s, %t, %v, want lease expiry", next, open, err)
 	}
-	if err := q.Acknowledge(t.Context(), claim, epoch); err != nil {
+	if err := q.Acknowledge(t.Context(), claim, at(epoch)); err != nil {
 		t.Fatal(err)
 	}
 	if _, open, err := q.NextAvailable(t.Context()); err != nil || open {
@@ -206,7 +213,7 @@ func TestReopenKeepsPendingWorkAndClaims(t *testing.T) {
 	if claim := mustClaim(t, q, epoch); claim.ID != "b" {
 		t.Errorf("claimed %s, want the pending job b", claim.ID)
 	}
-	if err := q.Acknowledge(t.Context(), before, epoch.Add(time.Second)); err != nil {
+	if err := q.Acknowledge(t.Context(), before, at(epoch.Add(time.Second))); err != nil {
 		t.Errorf("claim from before the restart: %v", err)
 	}
 }
@@ -231,7 +238,7 @@ func TestConcurrentClaimsNeverShareAJob(t *testing.T) {
 		group.Go(func() {
 			<-start
 			for {
-				claim, found, err := q.Claim(t.Context(), "worker", epoch, lease)
+				claim, found, err := q.Claim(t.Context(), "worker", at(epoch), lease)
 				if err != nil {
 					t.Error(err)
 					return
@@ -254,5 +261,64 @@ func TestConcurrentClaimsNeverShareAJob(t *testing.T) {
 		if seen[id] != 1 {
 			t.Errorf("job %s claimed %d times, want once", id, seen[id])
 		}
+	}
+}
+
+func TestWaitingForTheLockDoesNotConsumeTheLease(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "queue.db")
+	q, err := queue.Open(t.Context(), path, 20*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeQueue(t, q)
+	enqueue(t, q, 1, "a")
+	blocker, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := blocker.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = q.Claim(t.Context(), "worker", func() time.Time {
+		t.Error("the clock was read before the lock was held")
+		return epoch
+	}, lease)
+	if !errors.Is(err, sqlite.ErrBusy) {
+		t.Errorf("error = %v, want ErrBusy", err)
+	}
+	if err := errors.Join(held.Rollback(), blocker.Close()); err != nil {
+		t.Fatal(err)
+	}
+	mustClaim(t, q, epoch)
+}
+
+func TestAttemptHistorySurvivesReclaimAndSettlement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "queue.db")
+	q := open(t, path)
+	enqueue(t, q, 3, "a")
+	mustClaim(t, q, epoch)
+	second := mustClaim(t, q, epoch.Add(lease))
+	if err := q.Acknowledge(t.Context(), second, at(epoch.Add(lease+time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	closeQueue(t, q)
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	var history string
+	if err := db.QueryRowContext(t.Context(),
+		"SELECT group_concat(number || ' ' || outcome || ' ' || finished_at, ', ' ORDER BY number) FROM attempts").Scan(&history); err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 expired 2000000, 2 acknowledged 3000000"; history != want {
+		t.Errorf("history = %q, want %q", history, want)
 	}
 }

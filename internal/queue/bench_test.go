@@ -23,11 +23,11 @@ func BenchmarkClaimAndAcknowledge(b *testing.B) {
 	}
 	b.ResetTimer()
 	for range b.N {
-		claim, _, err := q.Claim(b.Context(), "worker", epoch, lease)
+		claim, _, err := q.Claim(b.Context(), "worker", at(epoch), lease)
 		if err != nil {
 			b.Fatal(err)
 		}
-		if err := q.Acknowledge(b.Context(), claim, epoch); err != nil {
+		if err := q.Acknowledge(b.Context(), claim, at(epoch)); err != nil {
 			b.Fatal(err)
 		}
 	}
