@@ -50,8 +50,9 @@
   }
 
   .name {
-    flex: 0 1 16rem;
+    flex: 0 1 auto;
     min-width: 0;
+    max-width: 16rem;
     overflow: hidden;
     color: var(--ink-muted);
     font-family: var(--mono);

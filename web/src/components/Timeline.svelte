@@ -1,25 +1,27 @@
 <script lang="ts">
-  import { EVENT_COPY } from '../lib/copy';
+  import { tick } from 'svelte';
+  import { describeStep } from '../lib/copy';
   import type { Inspector } from '../lib/inspector.svelte';
-  import { leaseSpans, type Column, type Comparison } from '../lib/model';
-  import { LANE_BY_KIND } from '../lib/trace';
+  import { leaseSpans, type Comparison } from '../lib/model';
   import Track from './Track.svelte';
 
   const { inspector, comparison }: { inspector: Inspector; comparison: Comparison } = $props();
 
   const LABEL_WIDTH = 72;
-  const LABELLED_COLUMN_WIDTH = 50;
+  const LABELLED_COLUMN_WIDTH = 58;
   const MIN_COLUMN_WIDTH = 24;
   const MAX_LABELLED_COLUMNS = 60;
 
   let available = $state(0);
   let scroller = $state<HTMLElement>();
-  const columnWidth = $derived(
-    Math.max(
-      inspector.columns.length > MAX_LABELLED_COLUMNS ? MIN_COLUMN_WIDTH : LABELLED_COLUMN_WIDTH,
-      (available - LABEL_WIDTH) / Math.max(1, inspector.columns.length),
-    ),
-  );
+  const visible = $derived(Math.max(0, available - LABEL_WIDTH));
+  // Whole columns fill the visible width, so scrolling never leaves half of one
+  // under the lane labels.
+  const columnWidth = $derived.by(() => {
+    const count = Math.max(1, inspector.columns.length);
+    const narrowest = count > MAX_LABELLED_COLUMNS ? MIN_COLUMN_WIDTH : LABELLED_COLUMN_WIDTH;
+    return visible / Math.min(count, Math.max(1, Math.floor(visible / narrowest)));
+  });
 
   const unrecordedEnd = $derived(
     (['left', 'right'] as const).some((side) => {
@@ -34,29 +36,25 @@
   );
 
   $effect(() => {
-    if (!scroller) return;
     const start = inspector.step * columnWidth;
-    const visible = scroller.clientWidth - LABEL_WIDTH;
-    if (start < scroller.scrollLeft || start + columnWidth > scroller.scrollLeft + visible) {
-      scroller.scrollLeft = start - visible / 2;
-    }
+    const width = columnWidth;
+    const shown = visible;
+    // The new column width reaches the page only after this effect.
+    void tick().then(() => {
+      if (!scroller || shown === 0) return;
+      const left = scroller.scrollLeft;
+      if (start < left - 1 || start + width > left + shown + 1) {
+        scroller.scrollLeft = start - Math.floor(shown / width / 2) * width;
+      }
+    });
   });
-
-  function describe({ left, right }: Column): string {
-    const event = left ?? right;
-    if (!event) return '';
-    if (!inspector.revealed && LANE_BY_KIND[event.kind] === 'receiver')
-      return 'Hidden receiver step';
-    return EVENT_COPY[event.kind].title;
-  }
 </script>
 
-<div class="frame" bind:clientWidth={available}>
+<div class="frame" bind:clientWidth={available} style:--label-width="{LABEL_WIDTH}px">
   <div class="scroller" bind:this={scroller}>
     <div
       class="content"
       style:width="{LABEL_WIDTH + columnWidth * inspector.columns.length}px"
-      style:--label-width="{LABEL_WIDTH}px"
       style:--column-width="{columnWidth}px"
     >
       <div class="columns">
@@ -66,7 +64,7 @@
             tabindex="-1"
             class={{ selected: index === inspector.step }}
             aria-label={index <= inspector.step
-              ? `Step ${index + 1}: ${describe(column)}`
+              ? `Step ${index + 1}: ${describeStep(column, comparison.right !== null, inspector.revealed).title}`
               : `Step ${index + 1}`}
             onclick={() => {
               inspector.seek(index);
@@ -122,6 +120,8 @@
 
   .scroller {
     overflow-x: auto;
+    scroll-padding-left: var(--label-width);
+    scroll-snap-type: x proximity;
   }
 
   .content {
@@ -141,6 +141,7 @@
     border: 0;
     border-radius: 0;
     background: none;
+    scroll-snap-align: start;
   }
 
   .columns button:hover {

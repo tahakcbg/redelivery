@@ -101,7 +101,13 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* Safari on iOS zooms the page when a focused control is smaller than 16px. */
 @media (pointer: coarse) {
+  input,
+  select {
+    font-size: 1rem;
+  }
+
   button,
   select,
   .button {

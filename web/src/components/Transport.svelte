@@ -32,6 +32,18 @@
   >
     Next
   </button>
+  {#if inspector.failure !== null}
+    <button
+      class="failure"
+      type="button"
+      disabled={inspector.step === inspector.failure}
+      onclick={() => {
+        inspector.seek(inspector.failure ?? 0);
+      }}
+    >
+      Jump to failure
+    </button>
+  {/if}
   <input
     type="range"
     min="0"
@@ -73,6 +85,7 @@
 
   @media (max-width: 640px) {
     div {
+      flex-wrap: wrap;
       position: sticky;
       bottom: 0;
       z-index: 2;
@@ -82,8 +95,18 @@
       background: var(--canvas);
     }
 
+    input {
+      flex-basis: calc(100% - 8rem);
+      order: -2;
+    }
+
     output {
+      order: -1;
       min-width: 0;
+    }
+
+    .failure {
+      margin-left: auto;
     }
   }
 </style>

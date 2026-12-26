@@ -1,6 +1,6 @@
 <script lang="ts">
   import { EVENT_COPY, formatDuration } from '../lib/copy';
-  import { leaseSpans, workSpans, type Column, type SideName } from '../lib/model';
+  import { failureStep, leaseSpans, workSpans, type Column, type SideName } from '../lib/model';
   import { LANE_BY_KIND, type Run, type TraceEvent } from '../lib/trace';
   import Mark from './Mark.svelte';
 
@@ -31,6 +31,13 @@
   const receiverTop = $derived(ROW + workerHeight);
   const height = $derived(receiverTop + RECEIVER);
   const width = $derived(columnWidth * columns.length);
+  const failure = $derived.by(() => {
+    const index = failureStep(columns, side);
+    const event = index === null ? null : columns[index]?.[side];
+    return index !== null && event && index <= step
+      ? `${EVENT_COPY[event.kind].mark} at step ${index + 1}`
+      : null;
+  });
   const x = (index: number) => (index + 0.5) * columnWidth;
 
   const placed = $derived(
@@ -91,7 +98,9 @@
 </script>
 
 <section aria-label="Run {name}: {title}">
-  <h2><span>{name}</span>{title}</h2>
+  <h2>
+    <span>{name}</span>{title}{#if failure}<small>{failure}</small>{/if}
+  </h2>
   <div class="track">
     <div class="labels">
       <span style:height="{ROW}px">Queue</span>
@@ -177,6 +186,7 @@
     position: sticky;
     left: 0;
     display: inline-flex;
+    align-items: baseline;
     gap: var(--space-2);
     padding: var(--space-2) 0;
     font-size: var(--text-body);
@@ -186,6 +196,12 @@
   h2 span {
     width: 1.2em;
     color: var(--ink-muted);
+  }
+
+  small {
+    color: var(--ambiguous);
+    font-size: var(--text-small);
+    font-weight: 400;
   }
 
   .track {

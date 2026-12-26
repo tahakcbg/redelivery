@@ -79,6 +79,7 @@ export const SHORT_FAULT_TITLES: Record<Fault, string> = {
 
 const LEASE_ENDS: readonly Kind[] = ['acknowledged', 'released', 'dead', 'lease_expired'];
 const WORK_ENDS: readonly Kind[] = ['acknowledged', 'released', 'dead', 'ack_rejected', 'killed'];
+const FAILURES: readonly Kind[] = ['request_failed', 'killed', 'lease_expired', 'ack_rejected'];
 const OVERVIEW_BUCKETS = 240;
 
 export function indexRun(run: Run): IndexedRun {
@@ -105,7 +106,7 @@ export function buildComparisons(document: TraceDocument): Comparison[] {
     comparisons.push({
       id: `write-point.${policy}`,
       group: 'Same failure, two write points',
-      label: `Connection closed before or after the write, ${POLICY_TITLES[policy].toLowerCase()}`,
+      label: `${POLICY_TITLES[policy]}: closed before or after write`,
       left: { title: 'Closed before the write', indexed: before },
       right: { title: 'Closed after the write', indexed: after },
     });
@@ -215,6 +216,14 @@ export function ledgerEntries(seen: TraceEvent[], job: string, run: IndexedRun):
   if (seen[0]?.kind === 'enqueued') return 0;
   if (run.eventsByJob.get(job)?.some(atReceiver)) return null;
   return run.jobs.get(job)?.entries ?? null;
+}
+
+export function failureStep(columns: Column[], side?: SideName): number | null {
+  const failed = (event: TraceEvent | null) => event !== null && FAILURES.includes(event.kind);
+  const step = columns.findIndex((column) =>
+    side ? failed(column[side]) : failed(column.left) || failed(column.right),
+  );
+  return step < 0 ? null : step;
 }
 
 // A lease ends when its worker settles the job, or at the latest when its time

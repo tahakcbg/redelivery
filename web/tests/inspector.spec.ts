@@ -9,6 +9,15 @@ const statement = (page: Page) => page.getByRole('heading', { level: 1 });
 const position = (page: Page) => page.getByRole('group', { name: 'Playback' }).locator('output');
 const events = (page: Page) => page.getByRole('region', { name: 'Event log' });
 
+const columnsCutByTheLabels = (page: Page) =>
+  page.evaluate(() => {
+    const labels = document.querySelector('.labels')?.getBoundingClientRect();
+    if (!labels) throw new Error('no lane labels');
+    return [...document.querySelectorAll('.columns button')]
+      .map((column) => column.getBoundingClientRect())
+      .filter(({ left, right }) => left < labels.right - 1 && right > labels.right + 1).length;
+  });
+
 test('opens on two identical client failures and reveals different ledgers', async ({
   page,
   serve,
@@ -283,14 +292,9 @@ for (const [name, tracks] of [
   });
 }
 
-for (const [name, width, height] of [
-  ['phone', 360, 740],
-  ['tablet', 820, 1180],
-  ['laptop', 1100, 800],
-  ['wide', 1920, 1080],
-] as const) {
-  test(`layout fits a ${name}`, async ({ page, serve, batchTrace }) => {
-    await page.setViewportSize({ width, height });
+for (const width of [360, 375, 390, 430, 768, 820, 1024, 1280, 1440, 1920]) {
+  test(`layout fits ${width} pixels`, async ({ page, serve, batchTrace }) => {
+    await page.setViewportSize({ width, height: 900 });
     for (const path of [demoTrace, batchTrace]) {
       await serve('inspect', path);
       await expect(statement(page)).toBeVisible();
@@ -302,6 +306,10 @@ for (const [name, width, height] of [
       await expect(page.getByRole('region', { name: 'Selected step', exact: true })).toContainText(
         'Ledger',
       );
+      for (const key of ['Home', 'ArrowRight', 'End', 'ArrowLeft']) {
+        await page.getByRole('slider', { name: 'Step' }).press(key);
+        expect(await columnsCutByTheLabels(page)).toBe(0);
+      }
     }
   });
 }
@@ -335,6 +343,48 @@ test('a phone shows the timeline labels and scrolls to the selected step', async
   await expect(page.getByText('ack', { exact: true }).first()).toBeInViewport();
   await page.getByRole('slider', { name: 'Step' }).press('Home');
   await expect(page.getByText('queued', { exact: true }).first()).toBeInViewport();
+});
+
+test('comparison names are never cut', async ({ page, serve }) => {
+  await serve('inspect', demoTrace);
+  const cutNames = (element: HTMLSelectElement) => {
+    const style = getComputedStyle(element);
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) throw new Error('no canvas');
+    context.font = `${style.fontSize} ${style.fontFamily}`;
+    const arrow = 24;
+    const room = element.clientWidth - 2 * Number.parseFloat(style.paddingLeft) - arrow;
+    return [...element.options]
+      .map(({ text }) => text)
+      .filter((text) => context.measureText(text).width > room);
+  };
+  for (const width of [375, 390, 768, 820]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.getByLabel('Compare').evaluate(cutNames)).toEqual([]);
+  }
+});
+
+test('the end of a phone timeline still names the failure and leads back to it', async ({
+  page,
+  serve,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await serve('inspect', demoTrace);
+  const jump = page.getByRole('button', { name: 'Jump to failure' });
+  await expect(jump).toBeDisabled();
+  await expect(page.getByText('no answer', { exact: true }).first()).toBeInViewport();
+  await page.getByRole('slider', { name: 'Step' }).press('Home');
+  await expect(page.getByText('no answer at step 7')).toHaveCount(0);
+  await page.getByRole('slider', { name: 'Step' }).press('End');
+  for (const cue of await page.getByText('no answer at step 7').all()) {
+    await expect(cue).toBeInViewport();
+  }
+  await expect(page.getByText('no answer at step 7')).toHaveCount(2);
+  await jump.click();
+  await expect(position(page)).toHaveText('7 of 15');
+  await expect(page.getByText('no answer', { exact: true }).first()).toBeInViewport();
+  await page.getByLabel('Compare').selectOption('fault.none');
+  await expect(jump).toHaveCount(0);
 });
 
 test('a shared step explains both receivers', async ({ page, serve }) => {

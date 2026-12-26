@@ -6,6 +6,7 @@ import {
   buildOverview,
   eventNearest,
   eventsThrough,
+  failureStep,
   filterJobs,
   lastObservable,
   leaseSpans,
@@ -198,6 +199,19 @@ describe('what each side knows', () => {
     expect(describeStep({ left: event('sent'), right: null }, false, true).title).toBe(
       'Request sent',
     );
+  });
+
+  it('finds the first failure on either side', () => {
+    const at = (id: string) => failureStep(columnsOf(comparison(id)));
+    expect(at('fault.none')).toBeNull();
+    expect(at('write-point.unkeyed')).toBe(6);
+    expect(at('fault.overlap')).toBe(8);
+    const columns = [
+      { left: event('claimed'), right: null },
+      { left: null, right: event('killed') },
+    ];
+    expect(failureStep(columns)).toBe(1);
+    expect(failureStep(columns, 'left')).toBeNull();
   });
 });
 

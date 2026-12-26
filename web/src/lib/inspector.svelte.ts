@@ -2,6 +2,7 @@ import {
   alignEvents,
   buildComparisons,
   eventsThrough,
+  failureStep,
   filterJobs,
   ledgerEntries,
   type Comparison,
@@ -49,6 +50,7 @@ export class Inspector {
       ? ledgerEntries(this.rightEvents, this.job, this.comparison.right.indexed)
       : undefined,
   );
+  failure = $derived(failureStep(this.columns));
   jobs = $derived(this.comparison ? filterJobs(this.comparison, this.query, this.filter) : []);
 
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -107,13 +109,7 @@ export class Inspector {
   selectJob(id: string): void {
     this.pause();
     this.job = id;
-    const failure = this.columns.findIndex(
-      ({ left, right }) =>
-        left?.kind === 'request_failed' ||
-        right?.kind === 'request_failed' ||
-        left?.kind === 'killed',
-    );
-    this.step = failure >= 0 ? failure : this.lastStep;
+    this.step = this.failure ?? this.lastStep;
   }
 
   selectEvent(side: SideName, event: TraceEvent): void {
