@@ -103,14 +103,14 @@ func microseconds(value int64) string {
 
 type meter struct {
 	out     io.Writer
-	label   string
+	policy  trace.Policy
 	enabled bool
 	percent int
 	err     error
 }
 
-func newMeter(out io.Writer, label string) *meter {
-	m := &meter{out: out, label: label, percent: -1}
+func newMeter(out io.Writer) *meter {
+	m := &meter{out: out, percent: -1}
 	if file, ok := out.(*os.File); ok {
 		info, err := file.Stat()
 		m.enabled = err == nil && info.Mode()&os.ModeCharDevice != 0
@@ -118,13 +118,17 @@ func newMeter(out io.Writer, label string) *meter {
 	return m
 }
 
-func (m *meter) update(settled, total int) {
+func (m *meter) update(policy trace.Policy, settled, total int) {
+	if policy != m.policy {
+		m.err = m.finish()
+		m.policy, m.percent = policy, -1
+	}
 	percent := settled * 100 / total
 	if !m.enabled || m.err != nil || percent == m.percent {
 		return
 	}
 	m.percent = percent
-	_, m.err = fmt.Fprintf(m.out, "\r%s: %d/%d jobs", m.label, settled, total)
+	_, m.err = fmt.Fprintf(m.out, "\r%s: %d/%d jobs", policy, settled, total)
 }
 
 func (m *meter) finish() error {

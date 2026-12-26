@@ -252,17 +252,11 @@ func runBatch(ctx context.Context, abort <-chan struct{}, args []string, streams
 	if err != nil {
 		return err
 	}
-	var runs []trace.Run
-	for _, policy := range policies {
-		if ctx.Err() != nil {
-			break
-		}
-		meter := newMeter(streams.Err, string(policy))
-		run, err := laboratory.RunBatch(ctx, batch, policy, filepath.Join(root, string(policy)), meter.update)
-		if err := errors.Join(err, meter.finish()); err != nil {
-			return err
-		}
-		runs = append(runs, run)
+	meter := newMeter(streams.Err)
+	runs, err := laboratory.RunBatches(ctx, batch, policies, root, meter.update)
+	err = errors.Join(err, meter.finish())
+	if err != nil {
+		return err
 	}
 	if len(runs) == 0 {
 		return errInterrupted

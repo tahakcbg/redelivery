@@ -28,7 +28,7 @@ type site struct {
 	receiver  *receiver.Server
 }
 
-func openSite(ctx context.Context, directory string, established bool, hooks receiver.Hooks) (*site, error) {
+func openSite(ctx context.Context, directory string, established bool) (*site, error) {
 	openQueue, openLedger := queue.Create, ledger.Create
 	if established {
 		openQueue, openLedger = queue.Open, ledger.Open
@@ -41,10 +41,12 @@ func openSite(ctx context.Context, directory string, established bool, hooks rec
 	if s.ledger, err = openLedger(ctx, filepath.Join(directory, ledgerFileName), busyTimeout); err != nil {
 		return nil, errors.Join(err, s.queue.Close())
 	}
-	if s.receiver, err = receiver.Listen(ctx, receiver.Handler(s.ledger, hooks)); err != nil {
-		return nil, errors.Join(err, s.ledger.Close(), s.queue.Close())
-	}
 	return s, nil
+}
+
+func (s *site) startReceiver(ctx context.Context, hooks receiver.Hooks) (err error) {
+	s.receiver, err = receiver.Listen(ctx, receiver.Handler(s.ledger, hooks))
+	return err
 }
 
 func (s *site) stopReceiver(ctx context.Context) error {
@@ -60,6 +62,18 @@ func (s *site) stopReceiver(ctx context.Context) error {
 
 func (s *site) close(ctx context.Context) error {
 	return errors.Join(s.stopReceiver(ctx), s.ledger.Close(), s.queue.Close())
+}
+
+func (s *site) enqueue(ctx context.Context, batch Batch) error {
+	stored, err := s.queue.Jobs(ctx)
+	if err != nil || len(stored) > 0 {
+		return err
+	}
+	jobs := make([]queue.Job, 0, batch.Jobs)
+	for _, job := range batch.Workload() {
+		jobs = append(jobs, queue.Job{ID: job.ID, Units: job.Units})
+	}
+	return s.queue.Enqueue(ctx, jobs, batch.MaxAttempts, time.Now())
 }
 
 func (s *site) audit(ctx context.Context, expected []trace.Job) ([]trace.Job, error) {
@@ -91,6 +105,17 @@ func (s *site) audit(ctx context.Context, expected []trace.Job) ([]trace.Job, er
 		return nil, fmt.Errorf("ledger holds entries for %d unknown requests", len(totals))
 	}
 	return audited, nil
+}
+
+func (s *site) verify(ctx context.Context, workload manifest) ([]trace.Job, error) {
+	if err := errors.Join(s.queue.Check(ctx), s.ledger.Check(ctx)); err != nil {
+		return nil, err
+	}
+	stored, err := s.audit(ctx, workload.Batch.Workload())
+	if err != nil {
+		return nil, err
+	}
+	return stored, checkHistory(stored)
 }
 
 // checkHistory rejects stores that cannot belong to the same run: every entry

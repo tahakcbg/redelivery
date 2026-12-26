@@ -2,6 +2,7 @@ package lab
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ var (
 		queueFileName + "-wal", queueFileName + "-shm", queueFileName + "-journal", queueFileName + queue.GateSuffix,
 		ledgerFileName + "-wal", ledgerFileName + "-shm", ledgerFileName + "-journal",
 	}
+	reservedFiles = append([]string{manifestName, draftName}, stateFiles...)
 )
 
 type manifest struct {
@@ -37,36 +39,84 @@ type manifest struct {
 	Preparing bool         `json:"preparing,omitempty"`
 }
 
-// A workspace is new, then preparing, then ready. Workers start only once it is
-// ready, so state found before that point holds no results, and state missing
-// after it has been lost.
+// A workspace moves from blank to preparing to ready. Workers start only once it
+// is ready, so state found before that point holds no results, and state
+// missing after it has been lost.
+type phase int
+
+const (
+	absent phase = iota
+	blank
+	preparing
+	ready
+)
+
 type workspace struct {
 	directory string
-	lock      *os.File
 	workload  manifest
-	ready     bool
+	lock      *os.File
+	phase     phase
+	site      *site
+	jobs      []trace.Job
 }
 
-func openWorkspace(directory string, workload manifest) (*workspace, error) {
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return nil, fmt.Errorf("create data directory: %w", err)
+// openWorkspaces locks and checks the workspaces of every policy before it
+// creates or changes any of them. The locks last until the workspaces are
+// closed and are never waited for, so batches cannot deadlock on them.
+func openWorkspaces(ctx context.Context, root string, batch Batch, policies []trace.Policy) (opened []*workspace, err error) {
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, closeWorkspaces(ctx, opened))
+		}
+	}()
+	for _, policy := range policies {
+		w := &workspace{directory: filepath.Join(root, string(policy)), workload: manifest{Policy: policy, Batch: batch}}
+		opened = append(opened, w)
+		if err := w.inspect(); err != nil {
+			return opened, err
+		}
 	}
-	lock, err := os.Open(directory)
+	for _, step := range []struct {
+		from phase
+		take func(*workspace, context.Context) error
+	}{
+		{ready, (*workspace).load},
+		{absent, (*workspace).create},
+		{preparing, (*workspace).populate},
+		{blank, (*workspace).reserve},
+	} {
+		for _, w := range opened {
+			if w.phase == step.from && w.site == nil {
+				if err := step.take(w, ctx); err != nil {
+					return opened, err
+				}
+			}
+		}
+	}
+	return opened, nil
+}
+
+func closeWorkspaces(ctx context.Context, workspaces []*workspace) error {
+	var failures []error
+	for _, w := range workspaces {
+		failures = append(failures, w.close(ctx))
+	}
+	return errors.Join(failures...)
+}
+
+func (w *workspace) inspect() error {
+	lock, err := os.Open(w.directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return nil, fmt.Errorf("open data directory: %w", err)
+		return fmt.Errorf("open data directory: %w", err)
 	}
-	w := &workspace{directory: directory, lock: lock, workload: workload}
-	if err := w.enter(); err != nil {
-		return nil, errors.Join(err, lock.Close())
-	}
-	return w, nil
-}
-
-func (w *workspace) enter() error {
-	if err := syscall.Flock(int(w.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	w.lock = lock
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("%s is in use by another batch: %w", w.directory, err)
 	}
-	if err := w.requireRegularFiles(); err != nil {
+	if err := w.requireOwnFiles(); err != nil {
 		return err
 	}
 	stored, err := readManifest(filepath.Join(w.directory, manifestName))
@@ -74,24 +124,81 @@ func (w *workspace) enter() error {
 		return w.refuse("%w", err)
 	}
 	if len(stored) == 0 {
-		return w.prepare()
+		w.phase = blank
+		return w.requireNoState()
 	}
 	var found manifest
 	if err := json.Unmarshal(stored, &found); err != nil {
 		return w.refuse("%s is unreadable: %w", manifestName, err)
 	}
-	w.ready = !found.Preparing
+	w.phase = ready
+	if found.Preparing {
+		w.phase = preparing
+	}
 	found.Preparing = false
 	if found != w.workload {
 		return fmt.Errorf("%s holds a different workload; repeat its original flags or choose another directory", w.directory)
 	}
-	if w.ready {
-		return w.requireDatabases()
+	return nil
+}
+
+func (w *workspace) load(ctx context.Context) error {
+	if err := w.requireDatabases(); err != nil {
+		return err
+	}
+	var err error
+	if w.site, err = openSite(ctx, w.directory, true); err != nil {
+		return w.refuse("%w", err)
+	}
+	if w.jobs, err = w.site.verify(ctx, w.workload); err != nil {
+		return w.refuse("%w", err)
 	}
 	return nil
 }
 
-func (w *workspace) prepare() error {
+func (w *workspace) create(ctx context.Context) error {
+	if err := os.MkdirAll(w.directory, 0o700); err != nil {
+		return fmt.Errorf("create data directory: %w", err)
+	}
+	if err := w.inspect(); err != nil {
+		return err
+	}
+	if w.phase == ready {
+		return w.load(ctx)
+	}
+	return nil
+}
+
+func (w *workspace) reserve(context.Context) error {
+	draft := w.workload
+	draft.Preparing = true
+	if err := w.record(draft); err != nil {
+		return err
+	}
+	w.phase = preparing
+	return nil
+}
+
+func (w *workspace) populate(ctx context.Context) error {
+	var err error
+	if w.site, err = openSite(ctx, w.directory, false); err != nil {
+		return w.refuse("%w", err)
+	}
+	if err := w.site.enqueue(ctx, w.workload.Batch); err != nil {
+		return w.refuse("%w", err)
+	}
+	if w.jobs, err = w.site.verify(ctx, w.workload); err != nil {
+		return w.refuse("%w", err)
+	}
+	for _, job := range w.jobs {
+		if job.Attempts > 0 {
+			return w.refuse("%s ran before the workspace was ready", job.ID)
+		}
+	}
+	return nil
+}
+
+func (w *workspace) requireNoState() error {
 	for _, name := range stateFiles {
 		if _, err := os.Lstat(filepath.Join(w.directory, name)); err == nil {
 			return w.refuse("it has %s but no workload record", name)
@@ -99,15 +206,13 @@ func (w *workspace) prepare() error {
 			return fmt.Errorf("inspect data directory: %w", err)
 		}
 	}
-	draft := w.workload
-	draft.Preparing = true
-	return w.record(draft)
+	return nil
 }
 
-// requireRegularFiles keeps all state inside the directory. A link would let
+// requireOwnFiles keeps all state inside the directory. A symbolic link would let
 // something outside it, such as a saved trace, replace a database.
-func (w *workspace) requireRegularFiles() error {
-	for _, name := range append([]string{manifestName, draftName}, stateFiles...) {
+func (w *workspace) requireOwnFiles() error {
+	for _, name := range reservedFiles {
 		info, err := os.Lstat(filepath.Join(w.directory, name))
 		switch {
 		case errors.Is(err, os.ErrNotExist):
@@ -139,7 +244,7 @@ func (w *workspace) markReady() error {
 	if err := w.record(w.workload); err != nil {
 		return err
 	}
-	w.ready = true
+	w.phase = ready
 	return nil
 }
 
@@ -171,8 +276,17 @@ func (w *workspace) refuse(reason string, details ...any) error {
 		w.directory, fmt.Errorf(reason, details...))
 }
 
-func (w *workspace) close() error {
-	return w.lock.Close()
+func (w *workspace) close(ctx context.Context) error {
+	var failures []error
+	if w.site != nil {
+		failures = append(failures, w.site.close(ctx))
+		w.site = nil
+	}
+	if w.lock != nil {
+		failures = append(failures, w.lock.Close())
+		w.lock = nil
+	}
+	return errors.Join(failures...)
 }
 
 func readManifest(path string) (content []byte, err error) {
@@ -204,7 +318,7 @@ func HoldsState(path, root string) (bool, error) {
 	}) {
 		return true, nil
 	}
-	if !slices.ContainsFunc(append([]string{manifestName, draftName}, stateFiles...), func(reserved string) bool {
+	if !slices.ContainsFunc(reservedFiles, func(reserved string) bool {
 		return strings.EqualFold(reserved, name)
 	}) {
 		return false, nil

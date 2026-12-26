@@ -17,11 +17,29 @@ import (
 
 var smallBatch = lab.Batch{Seed: 7, Jobs: 100, Workers: 4, FaultRate: 1, MaxAttempts: 5, Lease: time.Second}
 
-func ignoreProgress(int, int) {}
+func ignoreProgress(trace.Policy, int, int) {}
 
-func runBatch(ctx context.Context, t *testing.T, batch lab.Batch, policy trace.Policy, directory string, progress lab.Progress) trace.Run {
+func workspace(t *testing.T, policy trace.Policy) string {
 	t.Helper()
-	run, err := testLab(t).RunBatch(ctx, batch, policy, directory, progress)
+	directory := filepath.Join(t.TempDir(), string(policy))
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return directory
+}
+
+func tryBatch(ctx context.Context, l lab.Lab, batch lab.Batch, directory string, progress lab.Progress) (trace.Run, error) {
+	root, policy := filepath.Split(directory)
+	runs, err := l.RunBatches(ctx, batch, []trace.Policy{trace.Policy(policy)}, root, progress)
+	if err != nil {
+		return trace.Run{}, err
+	}
+	return runs[0], nil
+}
+
+func runBatch(ctx context.Context, t *testing.T, batch lab.Batch, directory string, progress lab.Progress) trace.Run {
+	t.Helper()
+	run, err := tryBatch(ctx, testLab(t), batch, directory, progress)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,8 +99,8 @@ func ledgerRows(t *testing.T, directory string) map[string][]int64 {
 func TestBatchRecordsEachRequestIndependently(t *testing.T) {
 	for _, policy := range trace.Policies {
 		t.Run(string(policy), func(t *testing.T) {
-			directory := t.TempDir()
-			run := runBatch(t.Context(), t, smallBatch, policy, directory, ignoreProgress)
+			directory := workspace(t, policy)
+			run := runBatch(t.Context(), t, smallBatch, directory, ignoreProgress)
 			if run.Status != trace.Complete || run.Summary.Done != smallBatch.Jobs {
 				t.Fatalf("status %s with %d jobs done, want all %d", run.Status, run.Summary.Done, smallBatch.Jobs)
 			}
@@ -127,10 +145,10 @@ func TestSeedFixesWorkload(t *testing.T) {
 }
 
 func TestInterruptedBatchResumesFromBothStores(t *testing.T) {
-	directory := t.TempDir()
+	directory := workspace(t, trace.Keyed)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	first := runBatch(ctx, t, smallBatch, trace.Keyed, directory, func(settled, _ int) {
+	first := runBatch(ctx, t, smallBatch, directory, func(_ trace.Policy, settled, _ int) {
 		if settled == 20 {
 			cancel()
 		}
@@ -138,7 +156,7 @@ func TestInterruptedBatchResumesFromBothStores(t *testing.T) {
 	if first.Status != trace.Interrupted || first.Summary.Open == 0 {
 		t.Fatalf("status %s with %d open jobs, want an interrupted run", first.Status, first.Summary.Open)
 	}
-	second := runBatch(t.Context(), t, smallBatch, trace.Keyed, directory, ignoreProgress)
+	second := runBatch(t.Context(), t, smallBatch, directory, ignoreProgress)
 	if !second.Resumed || second.Status != trace.Complete || second.Summary.Done != smallBatch.Jobs {
 		t.Errorf("resumed: %t, status: %s, done: %d", second.Resumed, second.Status, second.Summary.Done)
 	}
@@ -150,10 +168,10 @@ func TestInterruptedBatchResumesFromBothStores(t *testing.T) {
 }
 
 func TestFinishedBatchCanBeRepeated(t *testing.T) {
-	directory := t.TempDir()
+	directory := workspace(t, trace.Keyed)
 	batch := lab.Batch{Seed: 1, Jobs: 3, Workers: 1, MaxAttempts: 1, Lease: time.Second}
-	runBatch(t.Context(), t, batch, trace.Keyed, directory, ignoreProgress)
-	again := runBatch(t.Context(), t, batch, trace.Keyed, directory, ignoreProgress)
+	runBatch(t.Context(), t, batch, directory, ignoreProgress)
+	again := runBatch(t.Context(), t, batch, directory, ignoreProgress)
 	if !again.Resumed || again.Status != trace.Complete || len(again.Events) != 0 || again.Summary.Entries != batch.Jobs {
 		t.Errorf("resumed %t, status %s, %d events, %d entries", again.Resumed, again.Status, len(again.Events), again.Summary.Entries)
 	}
@@ -161,7 +179,7 @@ func TestFinishedBatchCanBeRepeated(t *testing.T) {
 
 func TestExhaustedRetriesAreDeadLettered(t *testing.T) {
 	batch := lab.Batch{Seed: 3, Jobs: 24, Workers: 3, FaultRate: 1, MaxAttempts: 1, Lease: 500 * time.Millisecond}
-	run := runBatch(t.Context(), t, batch, trace.Keyed, t.TempDir(), ignoreProgress)
+	run := runBatch(t.Context(), t, batch, workspace(t, trace.Keyed), ignoreProgress)
 	if run.Summary.Dead != batch.Jobs || run.Summary.Attempts != batch.Jobs {
 		t.Errorf("%d dead after %d attempts, want %d after one each", run.Summary.Dead, run.Summary.Attempts, batch.Jobs)
 	}
@@ -177,22 +195,22 @@ func TestExhaustedRetriesAreDeadLettered(t *testing.T) {
 }
 
 func TestDataDirectoryRejectsOtherWorkloads(t *testing.T) {
-	directory := t.TempDir()
+	directory := workspace(t, trace.Keyed)
 	batch := lab.Batch{Seed: 1, Jobs: 1, Workers: 1, MaxAttempts: 1, Lease: time.Second}
-	runBatch(t.Context(), t, batch, trace.Keyed, directory, ignoreProgress)
+	runBatch(t.Context(), t, batch, directory, ignoreProgress)
 	batch.Jobs++
-	_, err := testLab(t).RunBatch(t.Context(), batch, trace.Keyed, directory, ignoreProgress)
+	_, err := tryBatch(t.Context(), testLab(t), batch, directory, ignoreProgress)
 	if err == nil || !strings.Contains(err.Error(), "different workload") {
 		t.Errorf("error = %v, want a workload mismatch", err)
 	}
 }
 
 func TestDataDirectoryIsExclusive(t *testing.T) {
-	directory := t.TempDir()
+	directory := workspace(t, trace.Keyed)
 	batch := lab.Batch{Seed: 1, Jobs: 1, Workers: 1, MaxAttempts: 1, Lease: time.Second}
 	var nested error
-	runBatch(t.Context(), t, batch, trace.Keyed, directory, func(int, int) {
-		_, nested = testLab(t).RunBatch(t.Context(), batch, trace.Keyed, directory, ignoreProgress)
+	runBatch(t.Context(), t, batch, directory, func(trace.Policy, int, int) {
+		_, nested = tryBatch(t.Context(), testLab(t), batch, directory, ignoreProgress)
 	})
 	if nested == nil || !strings.Contains(nested.Error(), "in use") {
 		t.Errorf("error = %v, want the directory to be in use", nested)
@@ -220,8 +238,8 @@ func TestBatchLimits(t *testing.T) {
 func TestWorkerSlotStopsAfterThreeRestarts(t *testing.T) {
 	starts := filepath.Join(t.TempDir(), "starts")
 	batch := lab.Batch{Seed: 1, Jobs: 1, Workers: 1, MaxAttempts: 1, Lease: time.Second}
-	_, err := fakeWorker(t, "echo started >> '"+starts+"'; echo 'disk is full' >&2; exit 1").
-		RunBatch(t.Context(), batch, trace.Keyed, t.TempDir(), ignoreProgress)
+	broken := fakeWorker(t, "echo started >> '"+starts+"'; echo 'disk is full' >&2; exit 1")
+	_, err := tryBatch(t.Context(), broken, batch, workspace(t, trace.Keyed), ignoreProgress)
 	if err == nil || !strings.Contains(err.Error(), "worker slot 1 failed 4 times") || !strings.Contains(err.Error(), "disk is full") {
 		t.Errorf("error = %v, want the slot, the count and the cause", err)
 	}
@@ -236,7 +254,7 @@ func TestWorkerSlotStopsAfterThreeRestarts(t *testing.T) {
 
 func TestPlannedKillsDoNotUseUpRestarts(t *testing.T) {
 	batch := lab.Batch{Seed: 1, Jobs: 20, Workers: 1, FaultRate: 1, MaxAttempts: 5, Lease: time.Second}
-	run := runBatch(t.Context(), t, batch, trace.Keyed, t.TempDir(), ignoreProgress)
+	run := runBatch(t.Context(), t, batch, workspace(t, trace.Keyed), ignoreProgress)
 	if kills := countEvents(run, trace.Killed); kills <= 4 || run.Summary.Done != batch.Jobs {
 		t.Errorf("%d kills with %d of %d jobs done, want more than 4 kills and every job done", kills, run.Summary.Done, batch.Jobs)
 	}
@@ -244,7 +262,7 @@ func TestPlannedKillsDoNotUseUpRestarts(t *testing.T) {
 
 func TestWorkerThatCannotStartFailsTheBatch(t *testing.T) {
 	batch := lab.Batch{Seed: 1, Jobs: 1, Workers: 2, MaxAttempts: 1, Lease: time.Second}
-	_, err := lab.Lab{Executable: "/usr/bin/false"}.RunBatch(t.Context(), batch, trace.Keyed, t.TempDir(), ignoreProgress)
+	_, err := tryBatch(t.Context(), lab.Lab{Executable: "/usr/bin/false"}, batch, workspace(t, trace.Keyed), ignoreProgress)
 	if err == nil || !strings.Contains(err.Error(), "worker slot") {
 		t.Errorf("error = %v, want a worker slot failure", err)
 	}

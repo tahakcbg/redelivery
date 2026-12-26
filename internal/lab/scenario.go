@@ -46,14 +46,17 @@ func (l Lab) RunScenario(ctx context.Context, fault trace.Fault, policy trace.Po
 
 	clock := &logicalClock{}
 	recorder := newRecorder(clock)
-	lab, err := openSite(ctx, directory, false, receiver.Hooks{
-		Observe: recorder.observe,
-		Drop:    func(_ string, attempt int) receiver.Drop { return dropFor(fault, attempt) },
-	})
+	lab, err := openSite(ctx, directory, false)
 	if err != nil {
 		return run, err
 	}
 	defer func() { err = errors.Join(err, lab.close(ctx)) }()
+	if err := lab.startReceiver(ctx, receiver.Hooks{
+		Observe: recorder.observe,
+		Drop:    func(_ string, attempt int) receiver.Drop { return dropFor(fault, attempt) },
+	}); err != nil {
+		return run, err
+	}
 
 	started := time.Now()
 	job := trace.Job{ID: scenarioRequest, Units: 1, Fault: fault}

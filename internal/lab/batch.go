@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tahakcbg/redelivery/internal/queue"
 	"github.com/tahakcbg/redelivery/internal/receiver"
 	"github.com/tahakcbg/redelivery/internal/trace"
 	"github.com/tahakcbg/redelivery/internal/worker"
@@ -37,7 +36,7 @@ type Batch struct {
 	Lease       time.Duration `json:"lease"`
 }
 
-type Progress func(settled, total int)
+type Progress func(policy trace.Policy, settled, total int)
 
 var errStopped = errors.New("workers were stopped before they drained")
 
@@ -85,55 +84,76 @@ type pool struct {
 	abort      <-chan struct{}
 }
 
-func (l Lab) RunBatch(ctx context.Context, batch Batch, policy trace.Policy, directory string, progress Progress) (run trace.Run, err error) {
+// RunBatches runs the workload once per policy, each in its own directory under
+// root. A cancelled ctx ends the current run early and skips the remaining ones.
+func (l Lab) RunBatches(ctx context.Context, batch Batch, policies []trace.Policy, root string, progress Progress) (runs []trace.Run, err error) {
 	if err := batch.Validate(); err != nil {
-		return run, err
+		return nil, err
 	}
-	workspace, err := openWorkspace(directory, manifest{Policy: policy, Batch: batch})
+	workspaces, err := openWorkspaces(ctx, root, batch, policies)
 	if err != nil {
-		return run, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, err
 	}
-	defer func() { err = errors.Join(err, workspace.close()) }()
+	defer func() { err = errors.Join(err, closeWorkspaces(ctx, workspaces)) }()
+	for _, w := range workspaces {
+		if ctx.Err() != nil {
+			break
+		}
+		run, err := l.runBatch(ctx, w, progress)
+		if err := errors.Join(err, w.close(ctx)); err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
+}
 
-	jobs := batch.Workload()
-	faults := make(map[string]trace.Fault, len(jobs))
-	for _, job := range jobs {
-		faults[job.ID] = job.Fault
-	}
+func (l Lab) runBatch(ctx context.Context, w *workspace, progress Progress) (run trace.Run, err error) {
 	started := time.Now()
 	recorder := newRecorder(wallClock{started: started})
 	durable := context.WithoutCancel(ctx)
-	lab, err := openSite(durable, workspace.directory, workspace.ready, receiver.Hooks{
-		Observe: recorder.observe,
-		Drop:    func(id string, attempt int) receiver.Drop { return dropFor(faults[id], attempt) },
-	})
-	if err != nil {
-		return run, workspace.refuse("%w", err)
-	}
-	defer func() { err = errors.Join(err, lab.close(durable)) }()
-
-	p := &pool{
-		executable: l.Executable, batch: batch, policy: policy, site: lab,
-		recorder: recorder, faults: faults, progress: progress, draining: ctx.Done(), abort: l.Abort,
-	}
-	resumed := workspace.ready
-	if resumed {
-		if err := p.resume(durable, jobs); err != nil {
-			return run, workspace.refuse("%w", err)
+	if w.site == nil {
+		if err := w.populate(durable); err != nil {
+			return run, err
 		}
-	} else if err := p.enqueue(durable, jobs); err != nil {
-		return run, workspace.refuse("%w", err)
-	} else if err := workspace.markReady(); err != nil {
+	}
+	batch, policy := w.workload.Batch, w.workload.Policy
+	p := &pool{
+		executable: l.Executable, batch: batch, policy: policy, site: w.site, recorder: recorder,
+		faults: make(map[string]trace.Fault, len(w.jobs)), progress: progress, draining: ctx.Done(), abort: l.Abort,
+	}
+	resumed := w.phase == ready
+	for _, job := range w.jobs {
+		p.faults[job.ID] = job.Fault
+		if job.State != trace.Open {
+			p.settled++
+		}
+		if !resumed {
+			recorder.record(trace.Event{Kind: trace.Enqueued, Job: job.ID})
+		}
+	}
+	if !resumed {
+		if err := w.markReady(); err != nil {
+			return run, err
+		}
+	}
+	if err := w.site.startReceiver(durable, receiver.Hooks{
+		Observe: recorder.observe,
+		Drop:    func(id string, attempt int) receiver.Drop { return dropFor(p.faults[id], attempt) },
+	}); err != nil {
 		return run, err
 	}
 	if err := p.work(ctx); err != nil {
 		return run, err
 	}
 	wall := recorder.clock.sinceStart()
-	if err := lab.stopReceiver(durable); err != nil {
+	if err := w.site.stopReceiver(durable); err != nil {
 		return run, err
 	}
-	audited, err := lab.audit(durable, jobs)
+	audited, err := w.site.audit(durable, batch.Workload())
 	if err != nil {
 		return run, err
 	}
@@ -154,49 +174,6 @@ func (l Lab) RunBatch(ctx context.Context, batch Batch, policy trace.Policy, dir
 }
 
 func (b Batch) requestTimeout() time.Duration { return b.Lease / 2 }
-
-func (p *pool) resume(ctx context.Context, jobs []trace.Job) error {
-	if err := errors.Join(p.site.queue.Check(ctx), p.site.ledger.Check(ctx)); err != nil {
-		return err
-	}
-	stored, err := p.site.audit(ctx, jobs)
-	if err != nil {
-		return err
-	}
-	for _, job := range stored {
-		if job.State != trace.Open {
-			p.settled++
-		}
-	}
-	return checkHistory(stored)
-}
-
-func (p *pool) enqueue(ctx context.Context, jobs []trace.Job) error {
-	stored, err := p.site.queue.Jobs(ctx)
-	if err != nil {
-		return err
-	}
-	if len(stored) == 0 {
-		queued := make([]queue.Job, len(jobs))
-		for i, job := range jobs {
-			queued[i] = queue.Job{ID: job.ID, Units: job.Units}
-		}
-		if err := p.site.queue.Enqueue(ctx, queued, p.batch.MaxAttempts, time.Now()); err != nil {
-			return err
-		}
-	}
-	prepared, err := p.site.audit(ctx, jobs)
-	if err != nil {
-		return err
-	}
-	for _, job := range prepared {
-		if job.Attempts > 0 || job.Entries > 0 {
-			return fmt.Errorf("%s ran before the workspace was ready", job.ID)
-		}
-		p.recorder.record(trace.Event{Kind: trace.Enqueued, Job: job.ID})
-	}
-	return nil
-}
 
 func (p *pool) work(ctx context.Context) error {
 	workers, stop := context.WithCancelCause(context.WithoutCancel(ctx))
@@ -292,7 +269,7 @@ func (p *pool) track(report worker.Report) {
 		p.settledMu.Lock()
 		defer p.settledMu.Unlock()
 		p.settled++
-		p.progress(p.settled, p.batch.Jobs)
+		p.progress(p.policy, p.settled, p.batch.Jobs)
 	}
 }
 

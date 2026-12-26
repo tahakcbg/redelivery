@@ -111,7 +111,7 @@ func TestDamagedWorkspacesAreRefusedUnchanged(t *testing.T) {
 			execSQL(t, d+"/queue.db", "DELETE FROM attempts; UPDATE jobs SET state = 'pending', attempts = 0")
 		}, "1 entries for req-00001, but the queue records 0 attempts"},
 		"job lost": {func(t *testing.T, d string) {
-			execSQL(t, d+"/queue.db", "DELETE FROM attempts; DELETE FROM jobs WHERE position = 4")
+			execSQL(t, d+"/queue.db", "DELETE FROM attempts WHERE job_id = 'req-00004'; DELETE FROM jobs WHERE position = 4")
 		}, "queue holds 3 jobs, workload has 4"},
 		"unknown request": {func(t *testing.T, d string) {
 			execSQL(t, d+"/ledger.db", "UPDATE entries SET request_id = 'other' WHERE position = 1")
@@ -122,11 +122,11 @@ func TestDamagedWorkspacesAreRefusedUnchanged(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			directory := t.TempDir()
-			runBatch(t.Context(), t, tinyBatch, trace.Unkeyed, directory, ignoreProgress)
+			directory := workspace(t, trace.Unkeyed)
+			runBatch(t.Context(), t, tinyBatch, directory, ignoreProgress)
 			test.damage(t, directory)
 			before := readFiles(t, directory)
-			_, err := testLab(t).RunBatch(t.Context(), tinyBatch, trace.Unkeyed, directory, ignoreProgress)
+			_, err := tryBatch(t.Context(), testLab(t), tinyBatch, directory, ignoreProgress)
 			if err == nil || !strings.Contains(err.Error(), test.message) || !strings.Contains(err.Error(), "cannot use "+directory) {
 				t.Errorf("error = %v, want one about %s with %q", err, directory, test.message)
 			}
@@ -143,14 +143,14 @@ func TestInaccessibleStateIsRefusedAndKept(t *testing.T) {
 	}
 	for _, name := range []string{"queue.db", "ledger.db", "workload.json"} {
 		t.Run(name, func(t *testing.T) {
-			directory := t.TempDir()
-			runBatch(t.Context(), t, tinyBatch, trace.Unkeyed, directory, ignoreProgress)
+			directory := workspace(t, trace.Unkeyed)
+			runBatch(t.Context(), t, tinyBatch, directory, ignoreProgress)
 			before := readFiles(t, directory)
 			path := filepath.Join(directory, name)
 			if err := os.Chmod(path, 0); err != nil {
 				t.Fatal(err)
 			}
-			_, err := testLab(t).RunBatch(t.Context(), tinyBatch, trace.Unkeyed, directory, ignoreProgress)
+			_, err := tryBatch(t.Context(), testLab(t), tinyBatch, directory, ignoreProgress)
 			if err == nil || !strings.Contains(err.Error(), "cannot use "+directory) || !strings.Contains(err.Error(), name) {
 				t.Errorf("error = %v, want one naming %s", err, name)
 			}
@@ -160,7 +160,7 @@ func TestInaccessibleStateIsRefusedAndKept(t *testing.T) {
 			if !maps.Equal(before, readFiles(t, directory)) {
 				t.Error("files changed")
 			}
-			if run := runBatch(t.Context(), t, tinyBatch, trace.Unkeyed, directory, ignoreProgress); !run.Resumed || run.Summary.Done != tinyBatch.Jobs {
+			if run := runBatch(t.Context(), t, tinyBatch, directory, ignoreProgress); !run.Resumed || run.Summary.Done != tinyBatch.Jobs {
 				t.Errorf("after restoring access: resumed %t with %d done", run.Resumed, run.Summary.Done)
 			}
 		})
@@ -194,11 +194,11 @@ func TestInterruptedPreparationIsFinished(t *testing.T) {
 	}
 	for name, rewind := range tests {
 		t.Run(name, func(t *testing.T) {
-			directory := t.TempDir()
-			runBatch(t.Context(), t, tinyBatch, trace.Unkeyed, directory, ignoreProgress)
+			directory := workspace(t, trace.Unkeyed)
+			runBatch(t.Context(), t, tinyBatch, directory, ignoreProgress)
 			rewind(t, directory)
 			writeFile(t, directory+"/workload.json", preparing)
-			run := runBatch(t.Context(), t, tinyBatch, trace.Unkeyed, directory, ignoreProgress)
+			run := runBatch(t.Context(), t, tinyBatch, directory, ignoreProgress)
 			if run.Resumed || run.Status != trace.Complete || countEvents(run, trace.Enqueued) != tinyBatch.Jobs {
 				t.Errorf("resumed %t, status %s, %d jobs queued", run.Resumed, run.Status, countEvents(run, trace.Enqueued))
 			}
@@ -213,15 +213,15 @@ func TestInterruptedPreparationIsFinished(t *testing.T) {
 }
 
 func TestEmptyWorkloadRecordStartsANewBatch(t *testing.T) {
-	directory := t.TempDir()
+	directory := workspace(t, trace.Unkeyed)
 	writeFile(t, directory+"/workload.json", "")
-	if run := runBatch(t.Context(), t, tinyBatch, trace.Unkeyed, directory, ignoreProgress); run.Resumed || run.Summary.Done != tinyBatch.Jobs {
+	if run := runBatch(t.Context(), t, tinyBatch, directory, ignoreProgress); run.Resumed || run.Summary.Done != tinyBatch.Jobs {
 		t.Errorf("resumed %t with %d jobs done", run.Resumed, run.Summary.Done)
 	}
 }
 
 func TestOnlyOneBatchPreparesAWorkspace(t *testing.T) {
-	directory := t.TempDir()
+	directory := workspace(t, trace.Unkeyed)
 	laboratory := testLab(t)
 	start := make(chan struct{})
 	failures := make([]error, 4)
@@ -229,7 +229,7 @@ func TestOnlyOneBatchPreparesAWorkspace(t *testing.T) {
 	for i := range failures {
 		group.Go(func() {
 			<-start
-			_, failures[i] = laboratory.RunBatch(t.Context(), tinyBatch, trace.Unkeyed, directory, ignoreProgress)
+			_, failures[i] = tryBatch(t.Context(), laboratory, tinyBatch, directory, ignoreProgress)
 		})
 	}
 	close(start)
