@@ -105,6 +105,16 @@ func TestDecodeMatchesSharedCases(t *testing.T) {
 	}
 }
 
+func TestDecodeRejectsTextItWouldAlter(t *testing.T) {
+	valid := read(t, "valid.json")
+	for name, tool := range map[string]string{"lone surrogate": `\ud800`, "invalid UTF-8": "\xff"} {
+		damaged := bytes.Replace(valid, []byte(`"tool":"`), []byte(`"tool":"`+tool), 1)
+		if _, err := trace.Decode(bytes.NewReader(damaged)); err == nil || !strings.Contains(err.Error(), "unreadable text") {
+			t.Errorf("%s: error = %v, want unreadable text", name, err)
+		}
+	}
+}
+
 func TestDecodeRejectsOversizedInput(t *testing.T) {
 	_, err := trace.Decode(bytes.NewReader(make([]byte, trace.MaxBytes+1)))
 	if !errors.Is(err, trace.ErrTooLarge) {

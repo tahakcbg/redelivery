@@ -39,5 +39,22 @@
   {"name":"text of 257 two-byte characters","path":["runs",0,"events",2,"detail"],"value":"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","error":"text is unreadable or too long"},
   {"name":"text of 256 two-byte characters","path":["runs",0,"events",2,"detail"],"value":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"},
   {"name":"text of 256 characters outside the basic plane","path":["runs",0,"events",2,"detail"],"value":"𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼𝛼"},
-  {"name":"no events","path":["runs",0,"events"],"value":[],"error":"summary does not match","go_only":true}
+  {"name":"no events","path":["runs",0,"events"],"value":[],"error":"summary does not match","go_only":true},
+  {"name":"null worker","path":["runs",0,"events",2,"worker"],"value":null,"error":"worker"},
+  {"name":"null outcome","path":["runs",0,"events",2,"outcome"],"value":null,"error":"outcome"},
+  {"name":"null detail","path":["runs",0,"events",2,"detail"],"value":null,"error":"detail"},
+  {"name":"null entries","path":["runs",0,"events",2,"entries"],"value":null,"error":"entries"},
+  {"name":"null lock wait","path":["runs",0,"events",2,"lock_wait_us"],"value":null,"error":"lock_wait_us"},
+  {"name":"null job","path":["runs",0,"events",2,"job"],"value":null,"error":"job"},
+  {"name":"empty optional text","path":["runs",0,"events",2,"detail"],"value":""},
+  {"name":"zero optional number","path":["runs",0,"events",2,"entries"],"value":0},
+  {"name":"text as an optional number","path":["runs",0,"events",2,"lock_wait_us"],"value":"1","error":"lock_wait_us"},
+  {"name":"number as optional text","path":["runs",0,"events",2,"worker"],"value":1,"error":"worker"},
+  {"name":"list as optional text","path":["runs",0,"events",2,"worker"],"value":[],"error":"worker"},
+  {"name":"replacement character","path":["runs",0,"events",2,"detail"],"value":"\ufffd","error":"text is unreadable or too long"},
+  {"name":"time beyond exact integers","path":["runs",0,"events",7,"at_us"],"value":9007199254740992,"error":"invalid trace"},
+  {"name":"workers beyond exact integers","path":["runs",0,"workload","workers"],"value":9007199254740992,"error":"work"},
+  {"name":"empty run ID","path":["runs",0,"id"],"value":"","error":"empty"},
+  {"name":"empty job ID","path":["runs",0,"jobs",0,"id"],"value":"","error":"ID"},
+  {"name":"attempts limit above the maximum","path":["runs",0,"workload","max_attempts"],"value":21,"error":"workload limits are out of range"}
 ]

@@ -31,13 +31,21 @@ Events carry `seq`, `at_us`, `kind`, `job` and `attempt`, and where they apply `
 | Worker | `sent`, `responded`, `request_failed`, `paused`, `resumed`, `killed` |
 | Receiver | `received`, `recorded`, `deduplicated`, `refused`, `replied`, `connection_closed` |
 
-`lease_expired` appears only in scenarios, where the coordinator controls the clock. In a batch, a second `claimed` event without a `released` event before it shows the expiry.
+`lease_expired` appears only in scenarios, where the coordinator controls the clock. In a batch, a second `claimed` event without a `released` event before it proves that the lease ended, but not when. The inspector draws that stretch dotted.
 
 ## Reading
 
 Go and TypeScript readers both reject unknown versions, missing, null or unknown fields, out-of-order events, references to missing jobs, unprintable text and files over the limits. They share the cases in `internal/trace/testdata/cases.json`.
 
-Limits are 64 MiB, 16 runs, 10,000 jobs per run, 500,000 events, 1,000 events per job and 256 characters per text field. Whole numbers must be written without a fraction: Go rejects `1.0`, which JavaScript cannot tell from `1`. The Go reader also recomputes `summary` and rejects a file whose totals do not match. The browser does not, so run `redelivery verify` on a file you did not record.
+Limits are 64 MiB, 16 runs, 10,000 jobs per run, 500,000 events, 1,000 events per job, 256 characters per text field and 2^53 - 1 for whole numbers. An optional field can be left out, but it cannot be `null`. An empty `events` list is valid.
+
+The Go reader is stricter in three ways. Everything it accepts, the browser accepts too.
+
+- It recomputes `summary` and rejects totals that do not match.
+- It rejects whole numbers written as `1.0` or `1e0`, and a `null` that a repeated field name overrides. `JSON.parse` hides both from the browser.
+- It rejects a byte order mark, which the browser removes while decoding the file.
+
+Run `redelivery verify` on a file you did not record.
 
 A matching summary shows that a file is consistent. It does not prove where the file came from.
 

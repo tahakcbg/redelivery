@@ -155,7 +155,7 @@ func (r Run) validate() error {
 func (w Workload) validate() error {
 	inRange := func(value int64) bool { return value >= 0 && value <= MaxInteger }
 	switch {
-	case w.Workers < 1 || w.MaxAttempts < 1 || w.MaxAttempts > MaxAttempts:
+	case w.Workers < 1 || w.Workers > MaxInteger || w.MaxAttempts < 1 || w.MaxAttempts > MaxAttempts:
 		return errors.New("workload limits are out of range")
 	case w.FaultRate < 0 || w.FaultRate > 1:
 		return errors.New("fault rate is outside 0 to 1")
@@ -202,7 +202,7 @@ func validText(text string) bool {
 		return false
 	}
 	for _, character := range text {
-		if !unicode.IsPrint(character) {
+		if character == utf8.RuneError || !unicode.IsPrint(character) {
 			return false
 		}
 	}

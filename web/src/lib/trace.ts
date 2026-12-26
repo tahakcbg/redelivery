@@ -132,7 +132,7 @@ export interface TraceDocument {
 
 export class TraceError extends Error {}
 
-const PRINTABLE = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u;
+const PRINTABLE = /^(?:(?!\uFFFD)[\p{L}\p{M}\p{N}\p{P}\p{S} ])*$/u;
 
 type Fields = Record<string, unknown>;
 
@@ -295,7 +295,9 @@ function readEvent(value: unknown, position: number, attempts: Map<string, numbe
   if (kind === 'enqueued' ? attempt !== 0 : attempt < 1 || attempt > limit) {
     throw new TraceError(`event ${seq}: attempt ${attempt} is out of range`);
   }
-  const entries = count(fields['entries'] ?? 0, 'entries');
+  const text = (name: string) => (name in fields ? string(fields[name], name) : '');
+  const whole = (name: string) => (name in fields ? count(fields[name], name) : 0);
+  const entries = whole('entries');
   if (entries > limit) throw new TraceError(`event ${seq}: entry count is out of range`);
   return {
     seq,
@@ -303,11 +305,11 @@ function readEvent(value: unknown, position: number, attempts: Map<string, numbe
     kind,
     job,
     attempt,
-    worker: string(fields['worker'] ?? '', 'worker'),
-    outcome: string(fields['outcome'] ?? '', 'outcome'),
-    detail: string(fields['detail'] ?? '', 'detail'),
+    worker: text('worker'),
+    outcome: text('outcome'),
+    detail: text('detail'),
     entries,
-    lock_wait_us: count(fields['lock_wait_us'] ?? 0, 'lock_wait_us'),
+    lock_wait_us: whole('lock_wait_us'),
   };
 }
 
