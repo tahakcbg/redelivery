@@ -131,6 +131,36 @@ func TestDamagedWorkspacesAreRefusedUnchanged(t *testing.T) {
 	}
 }
 
+func TestInaccessibleStateIsRefusedAndKept(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
+	for _, name := range []string{"queue.db", "ledger.db", "workload.json"} {
+		t.Run(name, func(t *testing.T) {
+			directory := t.TempDir()
+			runBatch(t.Context(), t, tinyBatch, trace.Unkeyed, directory, ignoreProgress)
+			before := readFiles(t, directory)
+			path := filepath.Join(directory, name)
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			_, err := testLab(t).RunBatch(t.Context(), tinyBatch, trace.Unkeyed, directory, ignoreProgress)
+			if err == nil || !strings.Contains(err.Error(), "cannot use "+directory) || !strings.Contains(err.Error(), name) {
+				t.Errorf("error = %v, want one naming %s", err, name)
+			}
+			if err := os.Chmod(path, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(before, readFiles(t, directory)) {
+				t.Error("files changed")
+			}
+			if run := runBatch(t.Context(), t, tinyBatch, trace.Unkeyed, directory, ignoreProgress); !run.Resumed || run.Summary.Done != tinyBatch.Jobs {
+				t.Errorf("after restoring access: resumed %t with %d done", run.Resumed, run.Summary.Done)
+			}
+		})
+	}
+}
+
 func TestInterruptedPreparationIsFinished(t *testing.T) {
 	preparing := strings.TrimSuffix(tinyManifest, "}") + `,"preparing":true}`
 	enqueued := func(t *testing.T, directory string) {

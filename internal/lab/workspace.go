@@ -68,7 +68,7 @@ func (w *workspace) enter() error {
 	}
 	stored, err := readManifest(filepath.Join(w.directory, manifestName))
 	if err != nil {
-		return err
+		return w.refuse("%w", err)
 	}
 	if len(stored) == 0 {
 		return w.prepare()
