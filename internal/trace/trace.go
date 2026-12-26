@@ -259,7 +259,7 @@ func Summarize(run Run) Summary {
 		}
 	}
 	for _, wait := range lockWaits {
-		summary.QueueLockWaitUS += wait
+		summary.QueueLockWaitUS = min(summary.QueueLockWaitUS+wait, MaxInteger+1)
 	}
 	summary.QueueLockWaitP95 = percentile(lockWaits, 95)
 	if run.Clock == WallClock {

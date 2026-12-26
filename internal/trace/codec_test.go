@@ -159,9 +159,16 @@ func TestValidateRejectsWhatFixturesCannotExpress(t *testing.T) {
 		"not a list": func(d *trace.Document) { d.Runs[0].Events = nil },
 		"total lock wait": func(d *trace.Document) {
 			run := &d.Runs[0]
-			for i := range 2 {
-				run.Events[i].LockWaitUS = trace.MaxInteger
+			run.Workload.Jobs = 3
+			run.Jobs = nil
+			for _, id := range []string{"a", "b", "c"} {
+				run.Jobs = append(run.Jobs, trace.Job{ID: id, Units: 1, Fault: trace.NoFault, State: trace.Open, Attempts: 1})
 			}
+			run.Events = nil
+			for i := range 2049 {
+				run.Events = append(run.Events, trace.Event{Seq: i + 1, Kind: trace.Claimed, Attempt: 1, Job: run.Jobs[i%3].ID, LockWaitUS: trace.MaxInteger})
+			}
+			run.Events[2048].LockWaitUS = 2055
 			run.Summary = trace.Summarize(*run)
 		},
 	}
