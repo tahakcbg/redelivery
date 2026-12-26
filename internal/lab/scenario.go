@@ -23,6 +23,7 @@ const (
 
 type Lab struct {
 	Executable string
+	Abort      <-chan struct{}
 }
 
 type scenario struct {
@@ -44,7 +45,7 @@ func (l Lab) RunScenario(ctx context.Context, fault trace.Fault, policy trace.Po
 	defer func() { err = errors.Join(err, os.RemoveAll(directory)) }()
 
 	clock := &logicalClock{}
-	recorder := &recorder{clock: clock}
+	recorder := newRecorder(clock)
 	lab, err := openSite(ctx, directory, receiver.Hooks{
 		Observe: recorder.observe,
 		Drop:    func(_ string, attempt int) receiver.Drop { return dropFor(fault, attempt) },

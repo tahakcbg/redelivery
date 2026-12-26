@@ -31,6 +31,10 @@ type recorder struct {
 	events []trace.Event
 }
 
+func newRecorder(clock clock) *recorder {
+	return &recorder{clock: clock, events: []trace.Event{}}
+}
+
 func (r *recorder) record(event trace.Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

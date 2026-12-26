@@ -39,6 +39,8 @@ type Batch struct {
 
 type Progress func(settled, total int)
 
+var errStopped = errors.New("workers were stopped before they drained")
+
 func (b Batch) Validate() error {
 	switch {
 	case b.Seed < 0 || b.Seed > trace.MaxInteger:
@@ -80,6 +82,7 @@ type pool struct {
 	settledMu  sync.Mutex
 	settled    int
 	draining   <-chan struct{}
+	abort      <-chan struct{}
 }
 
 func (l Lab) RunBatch(ctx context.Context, batch Batch, policy trace.Policy, directory string, progress Progress) (run trace.Run, err error) {
@@ -98,7 +101,7 @@ func (l Lab) RunBatch(ctx context.Context, batch Batch, policy trace.Policy, dir
 		faults[job.ID] = job.Fault
 	}
 	started := time.Now()
-	recorder := &recorder{clock: wallClock{started: started}}
+	recorder := newRecorder(wallClock{started: started})
 	durable := context.WithoutCancel(ctx)
 	lab, err := openSite(durable, workspace.directory, receiver.Hooks{
 		Observe: recorder.observe,
@@ -111,7 +114,7 @@ func (l Lab) RunBatch(ctx context.Context, batch Batch, policy trace.Policy, dir
 
 	p := &pool{
 		executable: l.Executable, batch: batch, policy: policy, site: lab,
-		recorder: recorder, faults: faults, progress: progress, draining: ctx.Done(),
+		recorder: recorder, faults: faults, progress: progress, draining: ctx.Done(), abort: l.Abort,
 	}
 	resumed, err := p.load(durable, jobs)
 	if err != nil {
@@ -179,10 +182,12 @@ func (p *pool) work(ctx context.Context) error {
 		grace := time.NewTimer(p.batch.requestTimeout() + busyTimeout)
 		defer grace.Stop()
 		select {
-		case <-grace.C:
-			stop(errors.New("workers did not drain before the shutdown deadline"))
 		case <-workers.Done():
+			return
+		case <-p.abort:
+		case <-grace.C:
 		}
+		stop(errStopped)
 	})
 	defer release()
 
@@ -211,8 +216,10 @@ func (p *pool) supervise(ctx context.Context, slot int) error {
 		if finished {
 			return nil
 		}
-		if ctx.Err() != nil {
-			return context.Cause(ctx)
+		if cause := context.Cause(ctx); errors.Is(cause, errStopped) {
+			return nil
+		} else if cause != nil {
+			return cause
 		}
 		if err != nil {
 			failures++
