@@ -81,6 +81,43 @@ func Classify(err error) error {
 	return err
 }
 
+// Statements stay prepared for the life of the connection, keyed by their SQL.
+type Statements map[string]*statement
+
+type statement struct{ *sql.Stmt }
+
+func Prepare(ctx context.Context, db *sql.DB, queries ...string) (Statements, error) {
+	statements := make(Statements, len(queries))
+	for _, query := range queries {
+		prepared, err := db.PrepareContext(ctx, query)
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("prepare statement: %w", Classify(err)), statements.Close())
+		}
+		statements[query] = &statement{prepared}
+	}
+	return statements, nil
+}
+
+func (s Statements) Exec(ctx context.Context, tx *sql.Tx, query string, arguments ...any) (result sql.Result, err error) {
+	statement := tx.StmtContext(ctx, s[query].Stmt)
+	defer func() { err = errors.Join(err, statement.Close()) }()
+	return statement.ExecContext(ctx, arguments...)
+}
+
+func (s Statements) Scan(ctx context.Context, tx *sql.Tx, query string, arguments []any, fields ...any) (err error) {
+	statement := tx.StmtContext(ctx, s[query].Stmt)
+	defer func() { err = errors.Join(err, statement.Close()) }()
+	return statement.QueryRowContext(ctx, arguments...).Scan(fields...)
+}
+
+func (s Statements) Close() error {
+	var failures []error
+	for _, statement := range s {
+		failures = append(failures, statement.Close())
+	}
+	return errors.Join(failures...)
+}
+
 func InTx(ctx context.Context, db *sql.DB, body func(*sql.Tx) error) (lockWait time.Duration, err error) {
 	started := time.Now()
 	tx, err := db.BeginTx(ctx, nil)

@@ -89,9 +89,10 @@ type Status struct {
 }
 
 type Queue struct {
-	db       *sql.DB
-	gate     *gate
-	lockWait atomic.Int64
+	db         *sql.DB
+	statements sqlite.Statements
+	gate       *gate
+	lockWait   atomic.Int64
 }
 
 func Create(ctx context.Context, path string, busyTimeout time.Duration) (*Queue, error) {
@@ -99,7 +100,7 @@ func Create(ctx context.Context, path string, busyTimeout time.Duration) (*Queue
 	if err != nil {
 		return nil, fmt.Errorf("queue: %w", err)
 	}
-	return start(db, path, busyTimeout)
+	return start(ctx, db, path, busyTimeout)
 }
 
 func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Queue, error) {
@@ -107,15 +108,20 @@ func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Queue, 
 	if err != nil {
 		return nil, fmt.Errorf("queue: %w", err)
 	}
-	return start(db, path, busyTimeout)
+	return start(ctx, db, path, busyTimeout)
 }
 
-func start(db *sql.DB, path string, busyTimeout time.Duration) (*Queue, error) {
-	gate, err := openGate(path+GateSuffix, busyTimeout)
+func start(ctx context.Context, db *sql.DB, path string, busyTimeout time.Duration) (*Queue, error) {
+	statements, err := sqlite.Prepare(ctx, db,
+		claimNext, settleClaim, startAttempt, expireAttempt, finishAttempt, attemptLimit, nextAvailable)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("queue: %w", err), db.Close())
 	}
-	return &Queue{db: db, gate: gate}, nil
+	gate, err := openGate(path+GateSuffix, busyTimeout)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("queue: %w", err), statements.Close(), db.Close())
+	}
+	return &Queue{db: db, statements: statements, gate: gate}, nil
 }
 
 func (q *Queue) Check(ctx context.Context) error {
@@ -126,7 +132,7 @@ func (q *Queue) Check(ctx context.Context) error {
 }
 
 func (q *Queue) Close() error {
-	return errors.Join(q.db.Close(), q.gate.close())
+	return errors.Join(q.statements.Close(), q.db.Close(), q.gate.close())
 }
 
 func (q *Queue) TakeLockWait() time.Duration {
@@ -154,8 +160,9 @@ func (q *Queue) Claim(ctx context.Context, worker string, clock Clock, lease tim
 	claim.Token = rand.Text()
 	err = q.write(ctx, "claim", func(tx *sql.Tx) error {
 		now := clock()
-		err := tx.QueryRowContext(ctx, claimNext, claim.Token, now.Add(lease).UnixMicro(), now.UnixMicro()).
-			Scan(&claim.ID, &claim.Units, &claim.Attempt)
+		err := q.statements.Scan(ctx, tx, claimNext,
+			[]any{claim.Token, now.Add(lease).UnixMicro(), now.UnixMicro()},
+			&claim.ID, &claim.Units, &claim.Attempt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -164,11 +171,11 @@ func (q *Queue) Claim(ctx context.Context, worker string, clock Clock, lease tim
 		}
 		found = true
 		if claim.Attempt > 1 {
-			if _, err := tx.ExecContext(ctx, expireAttempt, now.UnixMicro(), claim.ID, claim.Attempt); err != nil {
+			if _, err := q.statements.Exec(ctx, tx, expireAttempt, now.UnixMicro(), claim.ID, claim.Attempt); err != nil {
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, startAttempt, claim.ID, claim.Attempt, claim.Token, worker, now.UnixMicro())
+		_, err = q.statements.Exec(ctx, tx, startAttempt, claim.ID, claim.Attempt, claim.Token, worker, now.UnixMicro())
 		return err
 	})
 	if err != nil || !found {
@@ -180,14 +187,14 @@ func (q *Queue) Claim(ctx context.Context, worker string, clock Clock, lease tim
 func (q *Queue) Acknowledge(ctx context.Context, claim Claim, clock Clock) error {
 	return q.write(ctx, "acknowledge", func(tx *sql.Tx) error {
 		now := clock()
-		return settle(ctx, tx, claim, now, Done, now, "acknowledged")
+		return q.settle(ctx, tx, claim, now, Done, now, "acknowledged")
 	})
 }
 
 func (q *Queue) Reject(ctx context.Context, claim Claim, clock Clock) error {
 	return q.write(ctx, "reject", func(tx *sql.Tx) error {
 		now := clock()
-		return settle(ctx, tx, claim, now, Dead, now, "rejected")
+		return q.settle(ctx, tx, claim, now, Dead, now, "rejected")
 	})
 }
 
@@ -195,14 +202,14 @@ func (q *Queue) Release(ctx context.Context, claim Claim, clock Clock, delay tim
 	state := Pending
 	err := q.write(ctx, "release", func(tx *sql.Tx) error {
 		var maxAttempts int
-		if err := tx.QueryRowContext(ctx, attemptLimit, claim.ID).Scan(&maxAttempts); err != nil {
+		if err := q.statements.Scan(ctx, tx, attemptLimit, []any{claim.ID}, &maxAttempts); err != nil {
 			return err
 		}
 		if claim.Attempt >= maxAttempts {
 			state = Dead
 		}
 		now := clock()
-		return settle(ctx, tx, claim, now, state, now.Add(delay), "released")
+		return q.settle(ctx, tx, claim, now, state, now.Add(delay), "released")
 	})
 	return state, err
 }
@@ -225,7 +232,7 @@ func (q *Queue) ReapExhausted(ctx context.Context, clock Clock) ([]Claim, error)
 			return err
 		}
 		for _, claim := range reaped {
-			if err := finish(ctx, tx, claim, now, "expired"); err != nil {
+			if err := q.finish(ctx, tx, claim, now, "expired"); err != nil {
 				return err
 			}
 		}
@@ -239,7 +246,7 @@ func (q *Queue) ReapExhausted(ctx context.Context, clock Clock) ([]Claim, error)
 
 func (q *Queue) NextAvailable(ctx context.Context) (at time.Time, open bool, err error) {
 	var earliest sql.NullInt64
-	err = q.db.QueryRowContext(ctx, nextAvailable).Scan(&earliest)
+	err = q.statements[nextAvailable].QueryRowContext(ctx).Scan(&earliest)
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("find next available job: %w", sqlite.Classify(err))
 	}
@@ -276,8 +283,8 @@ func (q *Queue) write(ctx context.Context, action string, body func(*sql.Tx) err
 	return nil
 }
 
-func settle(ctx context.Context, tx *sql.Tx, claim Claim, now time.Time, state State, availableAt time.Time, outcome string) error {
-	result, err := tx.ExecContext(ctx, settleClaim, state, availableAt.UnixMicro(), claim.ID, claim.Token, now.UnixMicro())
+func (q *Queue) settle(ctx context.Context, tx *sql.Tx, claim Claim, now time.Time, state State, availableAt time.Time, outcome string) error {
+	result, err := q.statements.Exec(ctx, tx, settleClaim, state, availableAt.UnixMicro(), claim.ID, claim.Token, now.UnixMicro())
 	if err != nil {
 		return err
 	}
@@ -286,11 +293,11 @@ func settle(ctx context.Context, tx *sql.Tx, claim Claim, now time.Time, state S
 	} else if settled == 0 {
 		return ErrStaleClaim
 	}
-	return finish(ctx, tx, claim, now, outcome)
+	return q.finish(ctx, tx, claim, now, outcome)
 }
 
-func finish(ctx context.Context, tx *sql.Tx, claim Claim, now time.Time, outcome string) error {
-	_, err := tx.ExecContext(ctx, finishAttempt, outcome, now.UnixMicro(), claim.ID, claim.Attempt)
+func (q *Queue) finish(ctx context.Context, tx *sql.Tx, claim Claim, now time.Time, outcome string) error {
+	_, err := q.statements.Exec(ctx, tx, finishAttempt, outcome, now.UnixMicro(), claim.ID, claim.Attempt)
 	return err
 }
 

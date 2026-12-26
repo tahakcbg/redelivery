@@ -19,6 +19,14 @@ CREATE TABLE IF NOT EXISTS entries (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS entries_by_request ON entries (request_id);`
 
+const (
+	insertEntry = `
+		INSERT INTO entries (request_id, idempotency_key, units) VALUES (?, ?, ?)
+		ON CONFLICT (idempotency_key) DO NOTHING`
+	findKey      = "SELECT request_id, units FROM entries WHERE idempotency_key = ?"
+	countEntries = "SELECT count(*) FROM entries WHERE request_id = ?"
+)
+
 var ErrKeyConflict = errors.New("idempotency key was already used with a different payload")
 
 type Usage struct {
@@ -38,7 +46,8 @@ type Total struct {
 }
 
 type Ledger struct {
-	db *sql.DB
+	db         *sql.DB
+	statements sqlite.Statements
 }
 
 func Create(ctx context.Context, path string, busyTimeout time.Duration) (*Ledger, error) {
@@ -46,7 +55,7 @@ func Create(ctx context.Context, path string, busyTimeout time.Duration) (*Ledge
 	if err != nil {
 		return nil, fmt.Errorf("ledger: %w", err)
 	}
-	return &Ledger{db: db}, nil
+	return start(ctx, db)
 }
 
 func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Ledger, error) {
@@ -54,7 +63,15 @@ func Open(ctx context.Context, path string, busyTimeout time.Duration) (*Ledger,
 	if err != nil {
 		return nil, fmt.Errorf("ledger: %w", err)
 	}
-	return &Ledger{db: db}, nil
+	return start(ctx, db)
+}
+
+func start(ctx context.Context, db *sql.DB) (*Ledger, error) {
+	statements, err := sqlite.Prepare(ctx, db, insertEntry, findKey, countEntries)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("ledger: %w", err), db.Close())
+	}
+	return &Ledger{db: db, statements: statements}, nil
 }
 
 func (l *Ledger) Check(ctx context.Context) error {
@@ -65,16 +82,14 @@ func (l *Ledger) Check(ctx context.Context) error {
 }
 
 func (l *Ledger) Close() error {
-	return l.db.Close()
+	return errors.Join(l.statements.Close(), l.db.Close())
 }
 
 func (l *Ledger) Record(ctx context.Context, usage Usage) (Receipt, error) {
 	var receipt Receipt
 	_, err := sqlite.InTx(ctx, l.db, func(tx *sql.Tx) error {
 		key := sql.NullString{String: usage.Key, Valid: usage.Key != ""}
-		result, err := tx.ExecContext(ctx, `
-			INSERT INTO entries (request_id, idempotency_key, units) VALUES (?, ?, ?)
-			ON CONFLICT (idempotency_key) DO NOTHING`, usage.RequestID, key, usage.Units)
+		result, err := l.statements.Exec(ctx, tx, insertEntry, usage.RequestID, key, usage.Units)
 		if err != nil {
 			return err
 		}
@@ -85,16 +100,14 @@ func (l *Ledger) Record(ctx context.Context, usage Usage) (Receipt, error) {
 		receipt.Recorded = inserted == 1
 		if !receipt.Recorded {
 			original := Usage{Key: usage.Key}
-			if err := tx.QueryRowContext(ctx, "SELECT request_id, units FROM entries WHERE idempotency_key = ?", key).
-				Scan(&original.RequestID, &original.Units); err != nil {
+			if err := l.statements.Scan(ctx, tx, findKey, []any{key}, &original.RequestID, &original.Units); err != nil {
 				return err
 			}
 			if original != usage {
 				return ErrKeyConflict
 			}
 		}
-		return tx.QueryRowContext(ctx, "SELECT count(*) FROM entries WHERE request_id = ?", usage.RequestID).
-			Scan(&receipt.Entries)
+		return l.statements.Scan(ctx, tx, countEntries, []any{usage.RequestID}, &receipt.Entries)
 	})
 	if err != nil {
 		return Receipt{}, fmt.Errorf("record usage: %w", err)
@@ -104,7 +117,7 @@ func (l *Ledger) Record(ctx context.Context, usage Usage) (Receipt, error) {
 
 func (l *Ledger) Entries(ctx context.Context, requestID string) (int, error) {
 	var entries int
-	if err := l.db.QueryRowContext(ctx, "SELECT count(*) FROM entries WHERE request_id = ?", requestID).Scan(&entries); err != nil {
+	if err := l.statements[countEntries].QueryRowContext(ctx, requestID).Scan(&entries); err != nil {
 		return 0, fmt.Errorf("count entries: %w", sqlite.Classify(err))
 	}
 	return entries, nil
