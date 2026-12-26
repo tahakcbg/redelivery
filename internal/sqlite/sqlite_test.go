@@ -164,3 +164,45 @@ func TestOpenReportsUnusablePath(t *testing.T) {
 		t.Errorf("error = %v, want one naming the file", err)
 	}
 }
+
+func TestExpiredTransactionNamesItsCause(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "notes.db"), time.Second)
+	insert := func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), "INSERT INTO notes VALUES ('late')")
+		return err
+	}
+	tests := map[string]func(cancel func(), tx *sql.Tx) error{
+		"before a statement": func(cancel func(), tx *sql.Tx) error {
+			cancel()
+			for insert(tx) == nil {
+			}
+			return insert(tx)
+		},
+		"before the commit": func(cancel func(), tx *sql.Tx) error {
+			err := insert(tx)
+			cancel()
+			return err
+		},
+		"after the rollback": func(cancel func(), tx *sql.Tx) error {
+			err := insert(tx)
+			cancel()
+			for insert(tx) == nil {
+			}
+			return err
+		},
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			_, err := sqlite.InTx(ctx, db, func(tx *sql.Tx) error { return body(cancel, tx) })
+			if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "already been committed") {
+				t.Errorf("error = %v, want only context.Canceled", err)
+			}
+			var rows int
+			if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM notes").Scan(&rows); err != nil || rows != 0 {
+				t.Errorf("%d rows, %v, want a rollback", rows, err)
+			}
+		})
+	}
+}

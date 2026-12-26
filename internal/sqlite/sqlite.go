@@ -126,7 +126,20 @@ func InTx(ctx context.Context, db *sql.DB, body func(*sql.Tx) error) (lockWait t
 		return lockWait, Classify(err)
 	}
 	if err := body(tx); err != nil {
-		return lockWait, errors.Join(Classify(err), tx.Rollback())
+		rollback := tx.Rollback()
+		if errors.Is(rollback, sql.ErrTxDone) {
+			rollback = nil
+		}
+		return lockWait, errors.Join(explain(ctx, err), rollback)
 	}
-	return lockWait, Classify(tx.Commit())
+	return lockWait, explain(ctx, tx.Commit())
+}
+
+// explain names the reason when database/sql has already rolled a transaction
+// back because its context ended, which it reports only as ErrTxDone.
+func explain(ctx context.Context, err error) error {
+	if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+		return fmt.Errorf("transaction was rolled back: %w", ctx.Err())
+	}
+	return Classify(err)
 }
