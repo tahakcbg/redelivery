@@ -255,14 +255,14 @@ func runBatch(ctx context.Context, abort <-chan struct{}, args []string, streams
 	meter := newMeter(streams.Err)
 	runs, err := laboratory.RunBatches(ctx, batch, policies, root, meter.update)
 	err = errors.Join(err, meter.finish())
+	if len(runs) > 0 {
+		err = errors.Join(err, publish(newDocument(runs), destination, streams))
+	}
 	if err != nil {
 		return err
 	}
 	if len(runs) == 0 {
 		return errInterrupted
-	}
-	if err := publish(newDocument(runs), destination, streams); err != nil {
-		return err
 	}
 	if len(runs) == len(policies) && runs[len(runs)-1].Status == trace.Complete {
 		return nil

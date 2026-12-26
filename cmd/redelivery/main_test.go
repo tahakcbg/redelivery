@@ -469,6 +469,31 @@ func TestBatchReplacesAnUnexpectedlyKilledWorker(t *testing.T) {
 	}
 }
 
+func TestFailureOfOnePolicyKeepsTheResultsOfTheOther(t *testing.T) {
+	data := t.TempDir()
+	path := filepath.Join(data, "trace.json")
+	batch := prepare(t, "batch", "--jobs", "20", "--fault-rate", "1", "--lease", "2s", "--data", data, "--trace", path)
+	if err := batch.command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the first policy is running", func() bool {
+		return countRows(t, filepath.Join(data, "unkeyed", "queue.db"), "SELECT count(*) FROM attempts") > 0
+	})
+	if err := os.Mkdir(filepath.Join(data, "keyed", "queue.db"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code := batch.wait(t); code != 1 || !strings.Contains(batch.stderr.String(), "keyed") {
+		t.Errorf("exit %d with %q, want 1 and the policy that failed", code, batch.stderr.String())
+	}
+	runs := loadTrace(t, path).Runs
+	if len(runs) != 1 || runs[0].Policy != trace.Unkeyed || runs[0].Status != trace.Complete {
+		t.Errorf("%d runs saved, want the finished one", len(runs))
+	}
+	if !strings.Contains(batch.stdout.String(), "unkeyed") {
+		t.Error("the finished run was not printed")
+	}
+}
+
 func TestSignalsStopWorkersAndBatchResumes(t *testing.T) {
 	tests := map[string]struct {
 		signal syscall.Signal

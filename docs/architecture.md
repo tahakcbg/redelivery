@@ -79,7 +79,7 @@ No worker starts until every selected policy has passed these checks:
 
 If a check fails, the batch stops, names the problem and repairs nothing. The checks cannot detect an edit that leaves both files consistent.
 
-The two directories share no transaction. With `--policy both`, the unkeyed run finishes before the keyed one starts. An interruption between them leaves the first directory finished and the second in its *preparing* state, and repeating the command continues from there.
+The two directories share no transaction. With `--policy both`, the unkeyed run finishes before the keyed one starts. An interruption between them leaves the first directory finished and the second in its *preparing* state, and repeating the command continues from there. If the second run fails, the results of the first are still printed and saved.
 
 State must be regular files inside the directory. Symbolic links and files with a second hard link are refused. `--trace` cannot replace state under any path, even in a directory that is only partly prepared.
 

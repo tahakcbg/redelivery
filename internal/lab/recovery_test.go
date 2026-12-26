@@ -145,6 +145,29 @@ func TestLostAcknowledgementIsRetriedOnResume(t *testing.T) {
 	}
 }
 
+func TestFinishedPolicySurvivesAFailureOfTheNextOne(t *testing.T) {
+	executable := filepath.Join(t.TempDir(), "worker")
+	if err := os.Symlink(testLab(t).Executable, executable); err != nil {
+		t.Fatal(err)
+	}
+	var removed error
+	removeWhenDone := func(_ trace.Policy, settled, total int) {
+		if settled == total {
+			removed = errors.Join(removed, os.Remove(executable))
+		}
+	}
+	runs, err := lab.Lab{Executable: executable}.RunBatches(t.Context(), retriedBatch, trace.Policies, t.TempDir(), removeWhenDone)
+	if removed != nil {
+		t.Fatal(removed)
+	}
+	if err == nil || !strings.Contains(err.Error(), "worker slot") {
+		t.Errorf("error = %v, want a worker slot failure", err)
+	}
+	if len(runs) != 1 || runs[0].Policy != trace.Policies[0] || runs[0].Summary.Done != retriedBatch.Jobs {
+		t.Errorf("%d runs returned, want the finished one", len(runs))
+	}
+}
+
 func TestEveryWorkspaceIsCheckedBeforeAnyRuns(t *testing.T) {
 	larger := retriedBatch
 	larger.Jobs++

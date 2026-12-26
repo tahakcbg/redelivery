@@ -69,6 +69,7 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | A data directory has one user and one workload | `TestDataDirectoryIsExclusive`, `TestDataDirectoryRejectsOtherWorkloads`, `TestOnlyOneBatchPreparesAWorkspace` |
 | Every policy is checked and locked before any worker starts | `TestEveryWorkspaceIsCheckedBeforeAnyRuns`, `TestWaitingPolicyStaysLocked`, `TestCancellationDuringChecksStartsNothing` |
 | A run stopped between two policies resumes | `TestInterruptionBetweenPoliciesIsResumed` |
+| If the second policy fails, the results of the first are kept | `TestFinishedPolicySurvivesAFailureOfTheNextOne`, `TestFailureOfOnePolicyKeepsTheResultsOfTheOther` |
 | Missing, empty, damaged or contradicting state is refused, and its records are kept | `TestDamagedWorkspacesAreRefusedUnchanged`, `TestInaccessibleStateIsRefusedAndKept` |
 | Wrong keys, units, attempt limits, attempt histories, job states and due times are refused unchanged | `TestContradictingStoresAreRefusedUnchanged` |
 | An entry whose acknowledgement was lost is retried, and only a key prevents a second one | `TestLostAcknowledgementIsRetriedOnResume` |

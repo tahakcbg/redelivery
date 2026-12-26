@@ -86,6 +86,7 @@ type pool struct {
 
 // RunBatches runs the workload once per policy, each in its own directory under
 // root. A cancelled ctx ends the current run early and skips the remaining ones.
+// If a run fails, the finished ones before it are returned with the error.
 func (l Lab) RunBatches(ctx context.Context, batch Batch, policies []trace.Policy, root string, progress Progress) (runs []trace.Run, err error) {
 	if err := batch.Validate(); err != nil {
 		return nil, err
@@ -104,7 +105,7 @@ func (l Lab) RunBatches(ctx context.Context, batch Batch, policies []trace.Polic
 		}
 		run, err := l.runBatch(ctx, w, progress)
 		if err := errors.Join(err, w.close(ctx)); err != nil {
-			return nil, err
+			return runs, err
 		}
 		runs = append(runs, run)
 	}
