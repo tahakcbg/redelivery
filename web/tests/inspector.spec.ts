@@ -303,3 +303,34 @@ for (const [name, width, height] of [
     }
   });
 }
+
+test('fault names fit the job list and are spelled out for the selected job', async ({
+  page,
+  serve,
+  batchTrace,
+}) => {
+  await serve('inspect', batchTrace);
+  const jobs = page.getByRole('region', { name: 'Jobs' });
+  await jobs.getByLabel('Show jobs').selectOption('faulted');
+  const names = jobs.locator('small');
+  await expect(names.first()).toBeVisible();
+  expect(
+    await names.evaluateAll((all) => all.filter((name) => name.scrollWidth > name.clientWidth)),
+  ).toEqual([]);
+  await jobs.getByRole('button', { name: 'Closed after write' }).first().press('Enter');
+  await expect(page.getByRole('region', { name: 'Selected step', exact: true })).toContainText(
+    'Connection closed after the write',
+  );
+});
+
+test('a phone shows the timeline labels and scrolls to the selected step', async ({
+  page,
+  serve,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await serve('inspect', demoTrace);
+  await page.getByRole('slider', { name: 'Step' }).press('End');
+  await expect(page.getByText('ack', { exact: true }).first()).toBeInViewport();
+  await page.getByRole('slider', { name: 'Step' }).press('Home');
+  await expect(page.getByText('queued', { exact: true }).first()).toBeInViewport();
+});

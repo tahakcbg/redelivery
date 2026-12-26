@@ -8,12 +8,17 @@
   const { inspector, comparison }: { inspector: Inspector; comparison: Comparison } = $props();
 
   const LABEL_WIDTH = 72;
+  const LABELLED_COLUMN_WIDTH = 50;
   const MIN_COLUMN_WIDTH = 24;
+  const MAX_LABELLED_COLUMNS = 60;
 
   let available = $state(0);
   let scroller = $state<HTMLElement>();
   const columnWidth = $derived(
-    Math.max(MIN_COLUMN_WIDTH, (available - LABEL_WIDTH) / Math.max(1, inspector.columns.length)),
+    Math.max(
+      inspector.columns.length > MAX_LABELLED_COLUMNS ? MIN_COLUMN_WIDTH : LABELLED_COLUMN_WIDTH,
+      (available - LABEL_WIDTH) / Math.max(1, inspector.columns.length),
+    ),
   );
 
   const unrecordedEnd = $derived(
@@ -73,6 +78,7 @@
         step={inspector.step}
         revealed={inspector.revealed}
         {columnWidth}
+        labelled={columnWidth >= LABELLED_COLUMN_WIDTH}
       />
       {#if comparison.right}
         <Track
@@ -83,6 +89,7 @@
           step={inspector.step}
           revealed={inspector.revealed}
           {columnWidth}
+          labelled={columnWidth >= LABELLED_COLUMN_WIDTH}
         />
       {/if}
     </div>

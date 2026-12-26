@@ -68,6 +68,15 @@ export const FAULT_TITLES: Record<Fault, string> = {
   overlap: 'Slow worker outlives its lease',
 };
 
+export const SHORT_FAULT_TITLES: Record<Fault, string> = {
+  none: 'No fault',
+  'crash-before-send': 'Killed before send',
+  'close-before-write': 'Closed before write',
+  'close-after-write': 'Closed after write',
+  'crash-before-ack': 'Killed before ack',
+  overlap: 'Outlived its lease',
+};
+
 const LEASE_ENDS: readonly Kind[] = ['acknowledged', 'released', 'dead', 'lease_expired'];
 const WORK_ENDS: readonly Kind[] = ['acknowledged', 'released', 'dead', 'ack_rejected', 'killed'];
 const OVERVIEW_BUCKETS = 240;

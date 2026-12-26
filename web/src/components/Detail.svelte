@@ -1,7 +1,13 @@
 <script lang="ts">
   import { countEntries, EVENT_COPY, formatDuration } from '../lib/copy';
   import type { Inspector } from '../lib/inspector.svelte';
-  import { ledgerEntries, POLICY_TITLES, type Comparison, type SideName } from '../lib/model';
+  import {
+    FAULT_TITLES,
+    ledgerEntries,
+    POLICY_TITLES,
+    type Comparison,
+    type SideName,
+  } from '../lib/model';
   import { LANE_BY_KIND, type TraceEvent } from '../lib/trace';
 
   const { inspector, comparison }: { inspector: Inspector; comparison: Comparison } = $props();
@@ -16,6 +22,8 @@
     ),
   );
   const subject = $derived(column?.left ?? column?.right ?? null);
+  const job = $derived(comparison.left.indexed.jobs.get(inspector.job));
+  const isBatch = $derived(comparison.left.indexed.run.clock === 'wall');
 
   const covered = (event: TraceEvent) =>
     !inspector.revealed && LANE_BY_KIND[event.kind] === 'receiver';
@@ -34,6 +42,9 @@
 </script>
 
 <section aria-label="Selected step">
+  {#if isBatch && job}
+    <p class="job"><code>{job.id}</code> {FAULT_TITLES[job.fault]}</p>
+  {/if}
   {#if subject && covered(subject)}
     <h2>Hidden receiver step</h2>
     <p>Something happened at the receiver. Reveal it to see what.</p>
@@ -91,6 +102,11 @@
   p {
     margin-top: var(--space-1);
     color: var(--ink-muted);
+  }
+
+  .job {
+    margin: 0 0 var(--space-3);
+    color: var(--ink);
   }
 
   h3 {

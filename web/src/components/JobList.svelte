@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Inspector } from '../lib/inspector.svelte';
-  import { FAULT_TITLES, isWrong, type Comparison, type JobFilter } from '../lib/model';
+  import { isWrong, SHORT_FAULT_TITLES, type Comparison, type JobFilter } from '../lib/model';
   import type { Job } from '../lib/trace';
   import VirtualRows from './VirtualRows.svelte';
 
@@ -53,7 +53,7 @@
               inspector.selectJob(job.id);
             }}
           >
-            <span class="id">{job.id}<small>{FAULT_TITLES[job.fault]}</small></span>
+            <span class="id">{job.id}<small>{SHORT_FAULT_TITLES[job.fault]}</small></span>
             <span class="number">{job.attempts}{other ? ` / ${other.attempts}` : ''}</span>
             {#if inspector.revealed}
               <span class="number">
@@ -115,7 +115,7 @@
   .head,
   .rows button {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px 52px;
+    grid-template-columns: minmax(0, 1fr) 36px 44px;
     gap: var(--space-2);
     padding-inline: var(--space-2);
   }
@@ -164,17 +164,15 @@
 
   small {
     display: block;
-    overflow: hidden;
     color: var(--ink-muted);
-    font-size: 0.6875rem;
+    font-size: var(--text-small);
     font-weight: 400;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .hidden {
     color: var(--ink-muted);
-    font-size: 0.6875rem;
+    font-size: var(--text-small);
   }
 
   .wrong {

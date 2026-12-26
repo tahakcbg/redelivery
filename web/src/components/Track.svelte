@@ -12,15 +12,15 @@
     step: number;
     revealed: boolean;
     columnWidth: number;
+    labelled: boolean;
   }
-  const { name, side, title, columns, step, revealed, columnWidth }: Props = $props();
+  const { name, side, title, columns, step, revealed, columnWidth, labelled }: Props = $props();
 
   const ROW = 40;
   const RECEIVER = 52;
   const BAR = 12;
   const MARK = { queue: 14, worker: 28, receiver: 18 };
   const LABEL = { queue: 20, worker: -13, receiver: 20 };
-  const LABELLED_WIDTH = 50;
   const TIME_WIDTH = 58;
 
   const leases = $derived(leaseSpans(columns, side));
@@ -29,7 +29,6 @@
   const receiverTop = $derived(ROW + workerHeight);
   const height = $derived(receiverTop + RECEIVER);
   const width = $derived(columnWidth * columns.length);
-  const labelled = $derived(columnWidth >= LABELLED_WIDTH);
   const x = (index: number) => (index + 0.5) * columnWidth;
 
   const placed = $derived(
@@ -154,7 +153,9 @@
         {/if}
       {/each}
       {#each times as { index, text } (index)}
-        <text class="time" x={x(index)} y={height + 13}>{text}</text>
+        <text class="time" x={Math.min(x(index), width - TIME_WIDTH / 2)} y={height + 13}>
+          {text}
+        </text>
       {/each}
     </svg>
   </div>
