@@ -67,7 +67,7 @@
       {:else}
         <dt>Event</dt>
         <dd class="muted">
-          {event || !inspector.revealed ? 'Not visible to the worker' : 'None at this step'}
+          {subject && covered(subject) ? 'Not visible to the worker' : 'None at this step'}
         </dd>
       {/if}
       <dt>Key</dt>

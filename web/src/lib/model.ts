@@ -207,27 +207,35 @@ export function ledgerEntries(events: TraceEvent[]): number | null {
   return events[0]?.kind === 'enqueued' ? 0 : null;
 }
 
-export function leaseSpans(columns: Column[], side: SideName): LeaseSpan[] {
+// A lease ends at a recorded event, or at the latest when its time is up. In a
+// batch nothing records that moment, so it is only known to lie before the
+// first event that rules the lease out.
+export function leaseSpans(columns: Column[], side: SideName, leaseUs: number): LeaseSpan[] {
   const spans: LeaseSpan[] = [];
+  const last = columns.length - 1;
   let held: LeaseSpan | undefined;
+  let deadline = 0;
   let latest = 0;
   columns.forEach((column, index) => {
     const event = column[side];
     if (!event) return;
-    if (event.kind === 'claimed') {
-      // The queue grants a claim only after the previous lease has ended, even
-      // when no event recorded that end. Its exact time is unknown.
-      if (held) {
-        held.to = index;
-        held.knownTo = latest;
-      }
-      const last = columns.length - 1;
-      held = { attempt: event.attempt, from: index, to: last, knownTo: last, row: 0 };
-      spans.push(held);
-    } else if (held?.attempt === event.attempt && LEASE_ENDS.includes(event.kind)) {
+    const own = held?.attempt === event.attempt;
+    const over = event.kind === 'claimed' || (own && event.kind === 'ack_rejected');
+    if (held && own && LEASE_ENDS.includes(event.kind)) {
       held.to = index;
       held.knownTo = index;
       held = undefined;
+    } else if (held && (over || event.at_us >= deadline)) {
+      held.knownTo = Math.min(held.knownTo, latest);
+      if (over) {
+        held.to = index;
+        held = undefined;
+      }
+    }
+    if (event.kind === 'claimed') {
+      held = { attempt: event.attempt, from: index, to: last, knownTo: last, row: 0 };
+      deadline = event.at_us + leaseUs;
+      spans.push(held);
     }
     latest = index;
   });

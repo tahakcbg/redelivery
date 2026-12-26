@@ -13,8 +13,10 @@
     revealed: boolean;
     columnWidth: number;
     labelled: boolean;
+    leaseUs: number;
   }
-  const { name, side, title, columns, step, revealed, columnWidth, labelled }: Props = $props();
+  const { name, side, title, columns, step, revealed, columnWidth, labelled, leaseUs }: Props =
+    $props();
 
   const ROW = 40;
   const RECEIVER = 52;
@@ -23,7 +25,7 @@
   const LABEL = { queue: 20, worker: -13, receiver: 20 };
   const TIME_WIDTH = 58;
 
-  const leases = $derived(leaseSpans(columns, side));
+  const leases = $derived(leaseSpans(columns, side, leaseUs));
   const work = $derived(workSpans(columns, side));
   const workerHeight = $derived(ROW * Math.max(1, ...work.map((span) => span.row + 1)));
   const receiverTop = $derived(ROW + workerHeight);

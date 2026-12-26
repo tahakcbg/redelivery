@@ -275,7 +275,7 @@ for (const [name, tracks] of [
       }
       await expect(track.locator('.unrecorded')).toHaveCount(name === 'batch' ? 1 : 0);
     }
-    await expect(page.getByText('A dotted lease ended before the next claim')).toHaveCount(
+    await expect(page.getByText('A dotted lease ran out somewhere in that stretch')).toHaveCount(
       name === 'batch' ? 1 : 0,
     );
   });

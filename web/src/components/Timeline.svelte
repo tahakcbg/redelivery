@@ -23,9 +23,11 @@
 
   const unrecordedEnd = $derived(
     (['left', 'right'] as const).some((side) =>
-      leaseSpans(inspector.columns, side).some(
-        (span) => span.knownTo < span.to && span.to <= inspector.step,
-      ),
+      leaseSpans(
+        inspector.columns,
+        side,
+        comparison[side]?.indexed.run.workload.lease_us ?? 0,
+      ).some((span) => span.knownTo < Math.min(inspector.step, span.to)),
     ),
   );
 
@@ -79,6 +81,7 @@
         revealed={inspector.revealed}
         {columnWidth}
         labelled={columnWidth >= LABELLED_COLUMN_WIDTH}
+        leaseUs={comparison.left.indexed.run.workload.lease_us}
       />
       {#if comparison.right}
         <Track
@@ -90,6 +93,7 @@
           revealed={inspector.revealed}
           {columnWidth}
           labelled={columnWidth >= LABELLED_COLUMN_WIDTH}
+          leaseUs={comparison.right.indexed.run.workload.lease_us}
         />
       {/if}
     </div>
@@ -104,7 +108,7 @@
     Columns are ordered steps. Times are elapsed since the job was queued.
   {/if}
   {#if unrecordedEnd}
-    A dotted lease ended before the next claim, but this run did not record when.
+    A dotted lease ran out somewhere in that stretch. The run did not record when.
   {/if}
 </p>
 
