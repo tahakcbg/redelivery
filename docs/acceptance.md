@@ -11,7 +11,8 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Both closed connections look identical to the client | `TestClosedConnectionsLookIdenticalToTheClient` |
 | The first request reached the intended checkpoint | `TestClosedConnectionReachesItsCheckpoint` |
 | A resumed worker cannot acknowledge after its lease expired | `TestOverlappingWorkerCannotAcknowledgeAfterExpiry` |
-| The HTTP client does not hide a retry | `TestDefaultTransportHidesARetryOnReusedConnections`, `TestClientClassifiesOutcomes` |
+| The HTTP client does not hide a retry | `TestClientNeverRepeatsARequestOnAReusedConnection`, `TestDefaultTransportHidesARetryOnReusedConnections` |
+| A resumed worker uses the new logical time | `TestResumedWorkerSettlesAtTheNewTime` |
 | Logical time stops exactly at lease expiry and retry time | `TestLogicalClockAdvancesExactlyToRetry` |
 
 ## Queue
@@ -20,6 +21,8 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 |---|---|
 | A lease hides a job until it expires | `TestLeaseHidesJobUntilExpiry` |
 | Settling needs the current token and an unexpired lease | `TestSettlingRequiresCurrentUnexpiredClaim` |
+| A lease starts when the lock is held | `TestWaitingForTheLockDoesNotConsumeTheLease` |
+| Attempt history records expiry and settlement | `TestAttemptHistorySurvivesReclaimAndSettlement` |
 | Release delays the retry, and the last attempt dead-letters | `TestReleaseDelaysRetryAndExhaustsAttempts`, `TestReapBuriesOnlyExpiredFinalAttempts` |
 | Concurrent claims never share a job | `TestConcurrentClaimsNeverShareAJob` |
 | Pending work and claims survive reopening | `TestReopenKeepsPendingWorkAndClaims` |
@@ -44,23 +47,27 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Each request is checked by ID, count and units against the workload | `TestBatchRecordsEachRequestIndependently` |
 | Exhausted retries dead-letter, with the entry count each fault implies | `TestExhaustedRetriesAreDeadLettered` |
 | Cancellation drains workers, and the batch resumes from both files | `TestInterruptedBatchResumesFromBothStores` |
-| SIGINT, SIGTERM and SIGKILL leave no worker behind, and the batch resumes | `TestSignalsStopWorkersAndBatchResumes` |
+| SIGINT, SIGTERM, SIGHUP and SIGKILL leave no worker behind, and the batch resumes | `TestSignalsStopWorkersAndBatchResumes` |
+| A stuck worker is killed on a second signal or at the deadline, and the partial trace is saved | `TestStuckWorkersDoNotBlockShutdown` |
+| A closed output pipe still removes temporary files | `TestClosedOutputStillCleansUp` |
+| A finished batch can be repeated | `TestFinishedBatchCanBeRepeated`, *a finished batch that is repeated still opens* |
 | A worker killed from outside is replaced | `TestBatchReplacesAnUnexpectedlyKilledWorker` |
 | Workers stop when the coordinator disappears | `TestWorkerStopsWhenCoordinatorDisappears` |
 | Broken, failing and hung workers end the run with their error | `TestBrokenWorkersFailTheScenario`, `TestCancellationStopsAHungScenarioWorker`, `TestWorkerThatCannotStartFailsTheBatch` |
-| A data directory has one user and one workload | `TestDataDirectoryIsExclusive`, `TestDataDirectoryRejectsOtherWorkloads` |
+| A data directory has one user and one workload, and damaged stores are reported | `TestDataDirectoryIsExclusive`, `TestDataDirectoryRejectsOtherWorkloads`, `TestInconsistentStoresAreReported` |
 | Limits are enforced, and a seed fixes the workload | `TestBatchLimits`, `TestSeedFixesWorkload` |
 
 ## Traces and commands
 
 | Behavior | Verified by |
 |---|---|
-| Go and TypeScript reject the same malformed files | `TestDecodeRejectsSharedInvalidCases`, `trace.test.ts` |
+| Go and TypeScript agree on shared valid and malformed files | `TestDecodeMatchesSharedCases`, `trace.test.ts` |
+| Limits and references hold for documents built in memory | `TestValidateRejectsWhatFixturesCannotExpress` |
 | Any accepted input can be written and read again | `FuzzDecode`, `TestEncodeRefusesTracesItCannotReadBack` |
 | Summaries separate missing records from duplicates | `TestSummarizeSeparatesMissingAndDuplicateRecords` |
 | `run`, `verify`, `help` and `version` work | `TestRunSavesATraceThatVerifyReproduces`, `TestEveryScenarioAndPolicyRuns`, `TestHelpAndVersion` |
 | Bad usage and unreadable files give a clear error and exit code | `TestUsageErrors`, `TestUnreadableTracesFailClearly`, `TestUnwritableTracePathFails` |
-| `demo` and `inspect` serve a trace and stop on SIGINT | every browser test, through the `serve` fixture |
+| `demo` and `inspect` serve a trace and stop on SIGINT | every browser test, `TestServeStopsDespiteAnUnusedConnection` |
 
 ## Inspector
 
@@ -71,6 +78,7 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Future and hidden events stay hidden | *stepping hides outcomes that have not happened*, *hidden receiver steps do not leak into the page* |
 | Play, pause, step, scrub and shortcuts | *playback runs to the end and stops*, *keyboard shortcuts step, play and reveal* |
 | Timeline, log and run selector | *timeline columns, log rows and the run selector select events* |
+| A new trace or comparison resets the run choice, filters, reveal and step | *opening another trace resets the run choice, filters and reveal*, *changing the comparison or job starts at its own failure* |
 | Batch overview, job filters and the full event log | *a batch can be scrubbed and filtered without losing events* |
 | Empty, corrupt and unknown files, and recovery from them | *an empty inspector opens a file and explains bad ones*, *a failed open keeps the current trace* |
 | No page overflow at 360, 820, 1100 and 1920 px | *layout fits a ...* |

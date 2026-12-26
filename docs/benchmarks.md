@@ -47,7 +47,7 @@ Each request is compared with the generated workload by ID, entry count and unit
 | 1,000 jobs, fault rate 0.2, seeds 1 / 2 / 3 | unkeyed | 210 / 235 / 192 | 108 / 123 / 112 | 0 | 0 |
 | 1,000 jobs, fault rate 0.2, seeds 1 / 2 / 3 | keyed | 210 / 235 / 192 | 0 | 0 | 0 |
 
-Counts were the same at 1 and 8 workers and in every repeat. That is an observation: a lease that expires under heavy load can add retries.
+Counts were the same at 1 and 8 workers and in every repeat. That is an observation, not a guarantee. A worker can wait longer for the lock than its lease lasts. With 32 workers and a 100 ms lease, 2,000 jobs without injected faults produced 59 stale results and 59 duplicated requests in one unkeyed run.
 
 ## Inspector
 

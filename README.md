@@ -50,9 +50,13 @@ redelivery verify trace.json                          # recompute its summary an
 
 `make build` puts the executable at `bin/redelivery`. `redelivery help` lists scenarios, and `redelivery batch --help` lists flags.
 
+In a batch, the first Ctrl-C lets each worker finish its current job. A second one kills the workers. Both keep the results so far. In `run`, and while `demo` is still recording, one Ctrl-C stops at once and saves nothing.
+
 Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. A batch with duplicated entries still exits 0, because duplicates are a result and not an error.
 
 In the inspector, the arrow keys step, Space plays, Home and End jump, and R reveals the receiver.
+
+![A batch of 300 requests. The selected request has two ledger entries without a key and one with a stable key.](docs/images/batch.png)
 
 ## Limits
 
@@ -61,6 +65,7 @@ In the inspector, the arrow keys step, Space plays, Home and End jump, and R rev
 - A seed fixes request sizes and fault placement. It does not fix OS scheduling. The inspector plays back a recording and does not re-run it.
 - The receiver only records synthetic units. Targets, commands and payloads are not configurable.
 - Caps: 10,000 jobs and 32 workers per batch, 20 attempts per job, 64 MiB and 500,000 events per trace.
+- A resumed batch records only its last session. Use a new `--trace` file to keep the earlier events.
 
 ## Documentation
 

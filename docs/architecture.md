@@ -30,12 +30,14 @@ A worker is the same executable, started as a child process. It receives the que
 | Transaction | File | Contents |
 |---|---|---|
 | Enqueue | `queue.db` | every job of a workload, or none |
-| Claim | `queue.db` | pick a job, count the attempt, set a new token and lease, close the previous attempt |
+| Claim | `queue.db` | pick a job, record the attempt, set a new token and lease, mark an expired attempt |
 | Settle | `queue.db` | check the token and the lease, then acknowledge, release or dead-letter |
 | Reap | `queue.db` | dead-letter jobs whose last permitted attempt has outlived its lease |
 | Record | `ledger.db` | insert the entry under its unique key, or compare the payload with the original |
 
-No transaction spans both files or stays open during an HTTP request. Both files use WAL with `synchronous=FULL`. Every write starts with `BEGIN IMMEDIATE` and waits up to 5 seconds for the lock. A worker that cannot get the lock exits, and its job returns when the lease expires.
+No transaction spans both files or stays open during an HTTP request. Both files use WAL with `synchronous=FULL`. Every write starts with `BEGIN IMMEDIATE` and waits up to 5 seconds for the lock. A worker that cannot get the lock exits, and its job returns when the lease expires. A lease is timed from the moment the lock is held, not from when the worker started waiting.
+
+The `attempts` table keeps the worker, times and outcome of every attempt. The programs never read it back. It is there to query with any SQLite client after a `--data` run.
 
 SQLite allows one writer per file. More workers therefore queue for the same lock, as the [benchmarks](benchmarks.md) show. The bundled SQLite must be 3.51.3 or later, which fixes a WAL corruption bug with concurrent connections. A test enforces this.
 
@@ -51,7 +53,7 @@ The cost is one pipe round trip per step, which is included in batch timings.
 
 The receiver records `replied` just before it writes the response. It records `connection_closed` just before it closes the socket.
 
-Workers run in their own process group, so Ctrl-C reaches only the coordinator. It then asks each worker to finish its current job. Workers that miss the deadline are killed. A batch slot replaces a failed worker up to three times before the batch stops with an error. Planned kills do not count.
+Workers run in their own process group, so Ctrl-C reaches only the coordinator. It then asks each worker to finish its current job. Workers that miss the deadline are killed, and a second Ctrl-C kills them at once. The coordinator still audits both databases and saves the partial trace. A batch slot replaces a failed worker up to three times before the batch stops with an error. Planned kills do not count.
 
 ## Time
 

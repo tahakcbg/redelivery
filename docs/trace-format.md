@@ -16,7 +16,7 @@ Each run has:
 | `policy` | `unkeyed` or `keyed` |
 | `clock` | `logical` for scenarios, `wall` for batches |
 | `status` | `complete` or `interrupted` |
-| `resumed` | the run continued from a data directory, so `events` cover only the last session |
+| `resumed` | the run continued from a data directory, so `events` cover only the last session and can be empty |
 | `workload` | seed, sizes, lease, retry delay and request timeout |
 | `wall_us` | real elapsed time |
 | `jobs[]` | state and attempts read from `queue.db`, entries and units read from `ledger.db` after the run |
@@ -35,7 +35,9 @@ Events carry `seq`, `at_us`, `kind`, `job` and `attempt`, and where they apply `
 
 ## Reading
 
-Go and TypeScript readers both reject unknown versions, unknown fields, out-of-order events, references to missing jobs, unprintable text and files over the limits. They share the cases in `internal/trace/testdata`. The Go reader also recomputes `summary` and rejects a file whose totals do not match. The browser does not, so run `redelivery verify` on a file you did not record.
+Go and TypeScript readers both reject unknown versions, missing, null or unknown fields, out-of-order events, references to missing jobs, unprintable text and files over the limits. They share the cases in `internal/trace/testdata/cases.json`.
+
+Limits are 64 MiB, 16 runs, 10,000 jobs per run, 500,000 events, 1,000 events per job and 256 characters per text field. Whole numbers must be written without a fraction: Go rejects `1.0`, which JavaScript cannot tell from `1`. The Go reader also recomputes `summary` and rejects a file whose totals do not match. The browser does not, so run `redelivery verify` on a file you did not record.
 
 A matching summary shows that a file is consistent. It does not prove where the file came from.
 
