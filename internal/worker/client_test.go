@@ -138,3 +138,30 @@ func TestWorkerStopsWhenCoordinatorDisappears(t *testing.T) {
 		t.Error("worker kept running without a coordinator")
 	}
 }
+
+func TestClientNeverRepeatsARequestOnAReusedConnection(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		if requests.Add(1) == 1 {
+			if _, err := io.WriteString(w, `{"recorded":true}`); err != nil {
+				t.Error(err)
+			}
+			return
+		}
+		panic(http.ErrAbortHandler)
+	}))
+	defer server.Close()
+	c := newClient(server.URL, 5*time.Second)
+	if got := c.post(t.Context(), claim, trace.Keyed); got.verdict != accepted {
+		t.Fatalf("first response = %+v, want accepted", got)
+	}
+	if got := c.post(t.Context(), claim, trace.Keyed); got.outcome != "connection_closed" {
+		t.Errorf("second response = %+v, want a closed connection", got)
+	}
+	if requests.Load() != 2 {
+		t.Errorf("server saw %d requests for 2 attempts", requests.Load())
+	}
+}
