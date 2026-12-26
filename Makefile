@@ -3,7 +3,7 @@ GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 PLATFORMS := darwin/arm64 darwin/amd64 linux/arm64 linux/amd64
 FUZZTIME ?= 10s
 
-.PHONY: notices build web demo check check-go check-web check-commits test race fuzz browser bench release hooks clean
+.PHONY: notices build web demo check check-go check-web check-commits check-notices test race fuzz browser bench release hooks clean
 
 build: web
 	CGO_ENABLED=0 go build -trimpath -o bin/redelivery ./cmd/redelivery
@@ -18,7 +18,7 @@ web/node_modules: web/package.json web/package-lock.json
 demo: build
 	./bin/redelivery demo
 
-check: check-commits check-web build check-go race fuzz browser
+check: check-commits check-web check-notices build check-go race fuzz browser
 
 check-commits:
 	scripts/check-commit-message-test.sh
@@ -33,6 +33,9 @@ check-go:
 check-web: web/node_modules
 	cd web && npm run check
 	cd web && npm audit --audit-level=low
+
+check-notices: notices
+	git diff --exit-code THIRD_PARTY_NOTICES.md
 
 test:
 	go test ./...
