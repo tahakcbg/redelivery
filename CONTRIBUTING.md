@@ -7,7 +7,7 @@ You need Go 1.27.5, Node.js 24 or later, and Make on macOS or Linux.
 ```sh
 make hooks   # enable the commit-msg hook in this clone
 make build   # build the inspector, then bin/redelivery
-make check   # run everything CI runs
+make check   # run every check except the release and commit-range checks
 ```
 
 `go test ./...` works in a clean checkout. The two tests that need the built inspector are skipped until `make web` has run. `make check` always builds it first.
@@ -19,6 +19,7 @@ make check   # run everything CI runs
 | `make race` | all Go tests with the race detector |
 | `make fuzz` | trace decoding and the queue model, 10 s each |
 | `make browser` | Playwright against the compiled executable |
+| `make bench` | measures speed and regenerates the tables in `docs/benchmarks.md` |
 | `make release` | builds archives for four platforms from a clean clone of `HEAD`, verifies them and writes `dist/` |
 | `scripts/smoke.sh ARCHIVE` | runs one archive and says whether it ran natively or translated |
 

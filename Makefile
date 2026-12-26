@@ -3,7 +3,7 @@ GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 PLATFORMS := darwin/arm64 darwin/amd64 linux/arm64 linux/amd64
 FUZZTIME ?= 10s
 
-.PHONY: notices build web demo check check-go check-web check-commits check-notices test race fuzz browser bench release hooks clean
+.PHONY: notices build web demo check check-go check-web check-benchmarks check-commits check-notices test race fuzz browser bench release hooks clean
 
 build: web
 	CGO_ENABLED=0 go build -trimpath -o bin/redelivery ./cmd/redelivery
@@ -22,6 +22,9 @@ check: check-commits check-web check-notices build check-go race fuzz browser
 
 check-commits:
 	scripts/check-commit-message-test.sh
+
+check-benchmarks:
+	node scripts/bench-tables.mjs --check
 
 check-go:
 	go mod tidy -diff
@@ -56,6 +59,7 @@ bench: build
 	node scripts/bench.mjs docs/benchmarks/backend.json
 	cd web && npx playwright install chromium-headless-shell
 	cd web && BENCH_OUTPUT=../docs/benchmarks/inspector.json npm run bench
+	node scripts/bench-tables.mjs
 
 release:
 	scripts/release.sh $(PLATFORMS)
