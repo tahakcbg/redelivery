@@ -117,7 +117,9 @@ export function describeObservation(events: TraceEvent[]): string {
     case 'enqueued':
       return 'a job waiting in the queue';
     case 'claimed':
-      return 'a claimed job, nothing sent';
+      return event.attempt === 1
+        ? 'a claimed job, nothing sent'
+        : `a job claimed for attempt ${event.attempt}`;
     case 'sent':
       return 'a request without an answer yet';
     case 'responded':

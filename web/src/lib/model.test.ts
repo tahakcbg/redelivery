@@ -159,6 +159,16 @@ describe('what each side knows', () => {
     );
   });
 
+  it('counts earlier attempts when a job is claimed again', () => {
+    expect(stateObservation([event('claimed')], null)).toBe(
+      'The worker side shows a claimed job, nothing sent.',
+    );
+    const again = [event('claimed'), event('sent'), event('killed'), event('claimed', 2)];
+    expect(stateObservation(again, again)).toBe(
+      'Both runs look the same from the worker side: a job claimed for attempt 2.',
+    );
+  });
+
   it('never treats a receiver event as observable', () => {
     expect(lastObservable([event('sent'), event('recorded')])?.kind).toBe('sent');
     expect(lastObservable([event('received')])).toBeNull();
