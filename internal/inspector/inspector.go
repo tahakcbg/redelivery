@@ -65,8 +65,10 @@ func Serve(ctx context.Context, port int, source Source, ready func(url string) 
 	}
 	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
-	if err := server.Shutdown(closing); err != nil {
-		return errors.Join(fmt.Errorf("stop inspector: %w", err), server.Close())
+	if err := server.Shutdown(closing); errors.Is(err, context.DeadlineExceeded) {
+		return server.Close()
+	} else if err != nil {
+		return fmt.Errorf("stop inspector: %w", err)
 	}
 	return nil
 }

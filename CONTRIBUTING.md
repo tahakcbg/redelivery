@@ -10,7 +10,7 @@ make build   # build the inspector, then bin/redelivery
 make check   # run everything CI runs
 ```
 
-`go test ./...` works in a clean checkout. The one test that needs the built inspector is skipped until `make web` has run. `make check` always builds it first.
+`go test ./...` works in a clean checkout. The two tests that need the built inspector are skipped until `make web` has run. `make check` always builds it first.
 
 | Command | Checks |
 |---|---|

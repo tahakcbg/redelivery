@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -127,6 +129,37 @@ func TestServeStopsWithItsContext(t *testing.T) {
 		return errors.Join(err, response.Body.Close())
 	})
 	if err != nil {
+		t.Error(err)
+	}
+}
+
+func TestServeStopsDespiteAnUnusedConnection(t *testing.T) {
+	if _, err := bundle.Open("dist/index.html"); err != nil {
+		t.Skip("inspector assets are not built; run make web")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	var idle net.Conn
+	err := Serve(ctx, 0, Source{}, func(address string) (err error) {
+		defer cancel()
+		parsed, err := url.Parse(address)
+		if err != nil {
+			return err
+		}
+		idle, err = new(net.Dialer).DialContext(ctx, "tcp", parsed.Host)
+		if err != nil {
+			return err
+		}
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+		if err != nil {
+			return err
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			return err
+		}
+		return response.Body.Close()
+	})
+	if err := errors.Join(err, idle.Close()); err != nil {
 		t.Error(err)
 	}
 }
