@@ -1,6 +1,8 @@
 # Delivery semantics
 
-The queue delivers a job at least once, up to its attempt limit. A stable key turns repeated delivery into one ledger entry, but only because this receiver cooperates.
+The queue hands a job to workers until one settles it or its attempts run out. An attempt is not a delivery. A worker can die after its claim and before its request, and that attempt is still spent. If this happens on the last permitted attempt, the job is dead-lettered and the receiver may never have seen it. So the receiver gets a request at least once only if some attempt survives long enough to send one.
+
+A stable key turns repeated delivery into one ledger entry, but only because this receiver cooperates.
 
 ## Failure matrix
 
@@ -40,7 +42,13 @@ A lease does not help. It decides which worker may acknowledge a job. It cannot 
 | worker death | retry after the lease expires |
 | last attempt fails or its lease expires | dead-letter |
 
-A dead-lettered job may still have an entry, because the last attempt can write and lose its response.
+A dead-lettered job says nothing about the ledger. It may have an entry, because an attempt can write and lose its response. It may have none, because no attempt reached the write. This batch allows one attempt per job and shows both:
+
+```sh
+./bin/redelivery batch --jobs 100 --fault-rate 1 --max-attempts 1 --lease 500ms
+```
+
+It reports 100 dead jobs, of which 51 have no entry (`missing records`).
 
 The retry delay is constant. A production queue should add backoff and jitter. The request timeout is half the lease in batches, so a worker normally learns the outcome while it still holds the job.
 

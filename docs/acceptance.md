@@ -28,6 +28,10 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Pending work and claims survive reopening | `TestReopenKeepsPendingWorkAndClaims` |
 | Enqueue is atomic | `TestEnqueueIsAllOrNothing` |
 | A wait for the lock can be abandoned without blocking others | `TestAbandonedWaitAtTheGateBlocksNobody` |
+| An expired or abandoned wait never opens the gate for a third writer | `TestExpiredOperationLeavesTheCurrentWriterItsGate`, `TestAbandonedWaitNeverReleasesALaterHolder` |
+| One queue handle admits one writer at a time, and a free gate needs no timeout | `TestOneInstanceAdmitsOneWriter`, `TestFreeGateNeedsNoTimeout` |
+| Closing during a wait leaks no goroutine, file or lock | `TestClosingDuringAWaitLeaksNothing` |
+| A transaction that ran out of time says so | `TestExpiredTransactionNamesItsCause` |
 | An idle worker does not take the write lock | `TestIdleWorkerDoesNotTakeTheWriteLock` |
 | A full disk rolls the write back, and a retry succeeds | `TestFullDatabaseRollsBackAndRecovers` |
 | State transitions match an independent model | `FuzzQueueMatchesModel` |
@@ -54,6 +58,7 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Exhausted retries dead-letter, with the entry count each fault implies | `TestExhaustedRetriesAreDeadLettered` |
 | Cancellation drains workers, and the batch resumes from both files | `TestInterruptedBatchResumesFromBothStores` |
 | SIGINT, SIGTERM, SIGHUP and SIGKILL leave no worker behind, and the batch resumes | `TestSignalsStopWorkersAndBatchResumes` |
+| Workers waiting for the gate or for SQLite stop on a first signal, a second signal or the deadline, and the batch resumes | `TestShutdownWhileWorkersWaitForTheQueue` |
 | A stuck worker is killed on a second signal or at the deadline, and the partial trace is saved | `TestStuckWorkersDoNotBlockShutdown` |
 | A closed output pipe still removes temporary files | `TestClosedOutputStillCleansUp` |
 | A finished batch can be repeated | `TestFinishedBatchCanBeRepeated`, *a finished batch that is repeated still opens* |
@@ -62,9 +67,14 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Workers stop when the coordinator disappears | `TestWorkerStopsWhenCoordinatorDisappears` |
 | Broken, failing and hung workers end the run with their error | `TestBrokenWorkersFailTheScenario`, `TestCancellationStopsAHungScenarioWorker`, `TestWorkerThatCannotStartFailsTheBatch` |
 | A data directory has one user and one workload | `TestDataDirectoryIsExclusive`, `TestDataDirectoryRejectsOtherWorkloads`, `TestOnlyOneBatchPreparesAWorkspace` |
+| Every policy is checked and locked before any worker starts | `TestEveryWorkspaceIsCheckedBeforeAnyRuns`, `TestWaitingPolicyStaysLocked`, `TestCancellationDuringChecksStartsNothing` |
+| A run stopped between two policies resumes | `TestInterruptionBetweenPoliciesIsResumed` |
 | Missing, empty, damaged or contradicting state is refused, and its records are kept | `TestDamagedWorkspacesAreRefusedUnchanged`, `TestInaccessibleStateIsRefusedAndKept` |
+| Wrong keys, units, attempt limits, attempt histories and job states are refused unchanged | `TestContradictingStoresAreRefusedUnchanged` |
+| An entry whose acknowledgement was lost is retried, and only a key prevents a second one | `TestLostAcknowledgementIsRetriedOnResume` |
 | An interrupted preparation is finished | `TestInterruptedPreparationIsFinished`, `TestEmptyWorkloadRecordStartsANewBatch` |
-| A trace cannot replace batch state under any path or link | `TestTraceNeverReplacesBatchState`, `TestTraceIsWrittenThroughALink` |
+| A trace cannot replace batch state under any path or link, even in a partly prepared directory | `TestTraceNeverReplacesBatchState`, `TestTraceNeverReplacesAnIncompleteWorkspace`, `TestTraceCannotTakeThePlaceOfAPolicyDirectory` |
+| Other destinations stay valid, also through a link | `TestTraceMayUseAReservedNameElsewhere`, `TestTraceIsWrittenThroughALink`, `TestSavingATraceLeavesOtherHardLinksAlone` |
 | Limits are enforced, and a seed fixes the workload | `TestBatchLimits`, `TestSeedFixesWorkload` |
 
 ## Traces and commands
@@ -86,22 +96,26 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 |---|---|
 | Opens on identical failures, then reveals different ledgers | *opens on two identical client failures and reveals different ledgers* |
 | Each comparison ends with the recorded counts | *every fault ends with the recorded number of entries* |
+| The headline claims no more than the workers saw, and a shared step names both receiver results | *ends ... without claiming more than the workers saw*, *a shared step explains both receivers* |
+| The ledger of a resumed job is shown only when the trace settles it | *knows the ledger of a resumed job only when the session shows it*, *a finished batch that is repeated still opens* |
 | Future and hidden events stay hidden | *stepping hides outcomes that have not happened*, *hidden receiver steps do not leak into the page* |
 | Play, pause, step, scrub and shortcuts | *playback runs to the end and stops*, *keyboard shortcuts step, play and reveal* |
 | Timeline, log and run selector | *timeline columns, log rows and the run selector select events* |
 | A new trace or comparison resets the run choice, filters, reveal and step | *opening another trace resets the run choice, filters and reveal*, *changing the comparison or job starts at its own failure* |
 | Batch overview, job filters and the full event log | *a batch can be scrubbed and filtered without losing events* |
+| An empty inspector offers the included demo | *an empty inspector opens the included demo* |
 | Empty, corrupt and unknown files, and recovery from them | *an empty inspector opens a file and explains bad ones*, *a failed open keeps the current trace* |
 | A new claim ends the previous lease, and an unrecorded end is drawn as such | *a new claim ends the previous lease in the ... fixture* |
-| No page overflow at 360, 820, 1100 and 1920 px | *layout fits a ...* |
-| Fault names fit, and phones show timeline labels | *fault names fit the job list ...*, *a phone shows the timeline labels ...* |
+| No page overflow and no column cut by the lane labels at ten widths from 360 to 1920 px | *layout fits ... pixels* |
+| A phone keeps the failure named and one step away | *the end of a phone timeline still names the failure and leads back to it* |
+| Fault and comparison names fit, and phones show timeline labels | *fault names fit the job list ...*, *comparison names are never cut*, *a phone shows the timeline labels ...* |
 | Foreign hosts and non-read methods are refused | `TestForeignHostsAndMutationsAreRefused` |
 
 ## Manual checks
 
 | Check | How |
 |---|---|
-| Appearance at normal and high density | open `examples/demo.json` and a batch trace at 1440 and 390 px |
+| Appearance at normal and high density | open `examples/demo.json` and a batch trace at 1440, 820 and 390 px |
 | Release archives | `make release` verifies them. Then run `scripts/smoke.sh dist/redelivery-OS-ARCH.tar.gz`. CI does both |
 | A disk that is really full | run a 10,000-job batch with `--data` on a 4 MiB volume, then copy the directory to a larger one and resume |
 | Speed | `make bench` |

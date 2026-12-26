@@ -46,7 +46,7 @@ The Go reader is stricter in four ways. Everything it accepts, the browser accep
 - It rejects whole numbers written as `1.0` or `1e0`. `JSON.parse` hides the difference from the browser.
 - It rejects a byte order mark, which the browser removes while decoding the file.
 
-Run `redelivery verify` on a file you did not record.
+Run `./bin/redelivery verify FILE` on a file you did not record.
 
 A matching summary shows that a file is consistent. It does not prove where the file came from.
 
