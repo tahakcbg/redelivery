@@ -114,7 +114,7 @@ func (w *workspace) inspect() error {
 	}
 	w.lock = lock
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return fmt.Errorf("%s is in use by another batch: %w", w.directory, err)
+		return fmt.Errorf("%s is in use by another batch, or by one that is still stopping: %w", w.directory, err)
 	}
 	if err := w.requireOwnFiles(); err != nil {
 		return err

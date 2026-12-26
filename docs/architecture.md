@@ -59,7 +59,7 @@ Workers run in their own process group, so Ctrl-C reaches only the coordinator. 
 
 ## Data directory
 
-`--data DIR` keeps one directory per key policy. A batch locks every existing directory before it checks any database, locks a new one as it creates it, and holds each lock until the run for that policy ends. The locks are taken in a fixed order and never waited for, so two batches cannot block each other: the second one stops at once.
+`--data DIR` keeps one directory per key policy. A batch locks every existing directory before it checks any database, locks a new one as it creates it, and holds each lock until the run for that policy ends. The locks are taken in a fixed order and never waited for, so two batches cannot block each other: the second one stops at once. This can also happen for a moment after a batch was killed. Repeat the command then.
 
 | State | Contents | On the next run |
 |---|---|---|
