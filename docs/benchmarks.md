@@ -14,14 +14,14 @@ Nine samples per row: seeds 1, 2 and 3, three repeats each, 1,000 jobs per sampl
 
 | Workers | Fault rate | Policy | Jobs per second | Claim to ack p95 | Total queue lock wait |
 |---:|---:|---|---:|---:|---:|
-| 1 | 0 | unkeyed | 1360 / 1868 / 2126 | 0.42 / 0.48 / 0.50 ms | 10 / 13 / 14 ms |
-| 1 | 0 | keyed | 1700 / 1898 / 2066 | 0.42 / 0.47 / 0.54 ms | 10 / 12 / 13 ms |
-| 8 | 0 | unkeyed | 1588 / 1667 / 1811 | 4.15 / 8.97 / 9.38 ms | 2.92 / 3.32 / 3.54 s |
-| 8 | 0 | keyed | 1505 / 1687 / 1824 | 3.83 / 8.69 / 9.19 ms | 2.87 / 3.27 / 3.44 s |
-| 1 | 0.2 | unkeyed | 308 / 322 / 325 | 2.00 s | 29 / 30 / 32 ms |
-| 1 | 0.2 | keyed | 306 / 321 / 325 | 2.00 s | 29 / 31 / 34 ms |
-| 8 | 0.2 | unkeyed | 338 / 373 / 379 | 2.00 s | 6.56 / 6.83 / 8.76 s |
-| 8 | 0.2 | keyed | 366 / 374 / 377 | 2.00 s | 6.79 / 6.97 / 7.31 s |
+| 1 | 0 | unkeyed | 1915 / 2067 / 2096 | 0.41 / 0.43 / 0.47 ms | 10 / 10 / 12 ms |
+| 1 | 0 | keyed | 1840 / 2048 / 2118 | 0.41 / 0.44 / 0.48 ms | 10 / 10 / 13 ms |
+| 8 | 0 | unkeyed | 1684 / 1784 / 1943 | 8.62 / 8.80 / 9.34 ms | 2.57 / 3.25 / 3.42 s |
+| 8 | 0 | keyed | 1602 / 1691 / 1884 | 8.77 / 8.93 / 18.60 ms | 3.08 / 3.25 / 3.41 s |
+| 1 | 0.2 | unkeyed | 309 / 322 / 326 | 2.00 s | 29 / 30 / 32 ms |
+| 1 | 0.2 | keyed | 292 / 320 / 325 | 2.00 s | 29 / 30 / 32 ms |
+| 8 | 0.2 | unkeyed | 370 / 374 / 380 | 2.00 s | 6.49 / 6.84 / 7.15 s |
+| 8 | 0.2 | keyed | 365 / 374 / 376 | 2.00 s | 6.88 / 7.00 / 7.27 s |
 
 Lock wait is summed over all workers, so it can exceed the wall time.
 
@@ -55,10 +55,10 @@ One recorded batch with 54,924 events, headless Chromium 161 at 1440 by 900, pro
 
 | Measure | Samples | p50 | p95 | Max |
 |---|---:|---:|---:|---:|
-| Scrub to a random time, until after the next paint | 300 | 20.9 ms | 22.9 ms | 29.5 ms |
-| Open the file, about 6.4 MB, from memory, until rendered | 10 | 27.2 ms | not reported | 28.6 ms |
+| Scrub to a random time, until after the next paint | 300 | 22.0 ms | 25.4 ms | 26.4 ms |
+| Open the file, about 6.4 MB, from memory, until rendered | 10 | 29.9 ms | not reported | 32.7 ms |
 
-The target was a selection p95 under 100 ms. The JavaScript heap measured 35.9 MiB after garbage collection on each of 10 consecutive loads.
+The target was a selection p95 under 100 ms. The JavaScript heap measured 38.3 MiB after garbage collection on each of 10 consecutive loads.
 
 The selection figure includes waiting for the next frame and uses input events sent from script. Headless Chromium on this machine says little about a slow laptop or a phone.
 
