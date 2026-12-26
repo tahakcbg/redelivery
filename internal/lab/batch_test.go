@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -213,6 +214,31 @@ func TestBatchLimits(t *testing.T) {
 		if err := batch.Validate(); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s: error = %v", name, err)
 		}
+	}
+}
+
+func TestWorkerSlotStopsAfterThreeRestarts(t *testing.T) {
+	starts := filepath.Join(t.TempDir(), "starts")
+	batch := lab.Batch{Seed: 1, Jobs: 1, Workers: 1, MaxAttempts: 1, Lease: time.Second}
+	_, err := fakeWorker(t, "echo started >> '"+starts+"'; echo 'disk is full' >&2; exit 1").
+		RunBatch(t.Context(), batch, trace.Keyed, t.TempDir(), ignoreProgress)
+	if err == nil || !strings.Contains(err.Error(), "worker slot 1 failed 4 times") || !strings.Contains(err.Error(), "disk is full") {
+		t.Errorf("error = %v, want the slot, the count and the cause", err)
+	}
+	started, err := os.ReadFile(starts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(started), "started"); got != 4 {
+		t.Errorf("worker started %d times, want once and three restarts", got)
+	}
+}
+
+func TestPlannedKillsDoNotUseUpRestarts(t *testing.T) {
+	batch := lab.Batch{Seed: 1, Jobs: 20, Workers: 1, FaultRate: 1, MaxAttempts: 5, Lease: time.Second}
+	run := runBatch(t.Context(), t, batch, trace.Keyed, t.TempDir(), ignoreProgress)
+	if kills := countEvents(run, trace.Killed); kills <= 4 || run.Summary.Done != batch.Jobs {
+		t.Errorf("%d kills with %d of %d jobs done, want more than 4 kills and every job done", kills, run.Summary.Done, batch.Jobs)
 	}
 }
 

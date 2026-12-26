@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -159,6 +160,32 @@ func TestValidateRejectsWhatFixturesCannotExpress(t *testing.T) {
 		if err := document.Validate(); err == nil || !strings.Contains(err.Error(), message) {
 			t.Errorf("error = %v, want %q", err, message)
 		}
+	}
+}
+
+func TestEventLimitIsExact(t *testing.T) {
+	const jobs = trace.MaxEvents/trace.MaxJobEvents + 1
+	document, err := trace.Decode(bytes.NewReader(read(t, "valid.json")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &document.Runs[0]
+	run.Status, run.Workload.Jobs = trace.Interrupted, jobs
+	run.Jobs = make([]trace.Job, jobs)
+	for i := range run.Jobs {
+		run.Jobs[i] = trace.Job{ID: strconv.Itoa(i), Units: 1, Fault: trace.NoFault, State: trace.Open}
+	}
+	run.Events = make([]trace.Event, trace.MaxEvents, trace.MaxEvents+1)
+	for i := range run.Events {
+		run.Events[i] = trace.Event{Seq: i + 1, Kind: trace.Enqueued, Job: run.Jobs[i%jobs].ID}
+	}
+	run.Summary = trace.Summarize(*run)
+	if err := document.Validate(); err != nil {
+		t.Errorf("%d events: %v", len(run.Events), err)
+	}
+	run.Events = append(run.Events, trace.Event{Seq: trace.MaxEvents + 1, Kind: trace.Enqueued, Job: "0"})
+	if err := document.Validate(); err == nil || !strings.Contains(err.Error(), "500001 events, limit is 500000") {
+		t.Errorf("one event over the limit: %v", err)
 	}
 }
 

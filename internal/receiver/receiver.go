@@ -168,6 +168,10 @@ type Server struct {
 }
 
 func Listen(ctx context.Context, handler http.Handler) (*Server, error) {
+	return listen(ctx, handler, requestDeadline)
+}
+
+func listen(ctx context.Context, handler http.Handler, deadline time.Duration) (*Server, error) {
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("listen on loopback: %w", err)
@@ -176,8 +180,8 @@ func Listen(ctx context.Context, handler http.Handler) (*Server, error) {
 		URL: "http://" + listener.Addr().String() + "/usage",
 		server: &http.Server{
 			Handler:        handler,
-			ReadTimeout:    requestDeadline,
-			WriteTimeout:   requestDeadline,
+			ReadTimeout:    deadline,
+			WriteTimeout:   deadline,
 			MaxHeaderBytes: maxHeaderBytes,
 		},
 		served: make(chan error, 1),

@@ -53,6 +53,33 @@ describe('parseTrace', () => {
     expect(() => parseTrace(text)).toThrow(fixture.error);
   });
 
+  it('accepts exactly the event limit', { timeout: 30_000 }, () => {
+    const names = Array.from({ length: LIMITS.events / LIMITS.jobEvents + 1 }, (_, i) => String(i));
+    const events = Array.from({ length: LIMITS.events + 1 }, (_, index) => ({
+      seq: index + 1,
+      at_us: 0,
+      kind: 'enqueued',
+      job: names[index % names.length],
+      attempt: 0,
+    }));
+    const document = JSON.parse(valid) as { runs: Record<string, unknown>[] };
+    const run = document.runs[0] ?? {};
+    run['workload'] = { ...(run['workload'] as object), jobs: names.length };
+    run['jobs'] = names.map((id) => ({
+      id,
+      units: 1,
+      fault: 'none',
+      state: 'open',
+      attempts: 0,
+      entries: 0,
+      recorded_units: 0,
+    }));
+    run['events'] = events;
+    expect(() => parseTrace(JSON.stringify(document))).toThrow('500001 events, limit is 500000');
+    events.pop();
+    expect(parseTrace(JSON.stringify(document)).runs[0]?.events).toHaveLength(LIMITS.events);
+  });
+
   it('rejects a job with too many events', () => {
     const extra = Array.from({ length: LIMITS.jobEvents + 1 }, (_, index) => ({
       seq: index + 1,

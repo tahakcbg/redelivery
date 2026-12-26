@@ -122,6 +122,42 @@ func TestFailedTransactionLeavesNoRows(t *testing.T) {
 	}
 }
 
+func TestFullDatabaseRollsBackAndRecovers(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "notes.db"), time.Second)
+	limit := func(pages string) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(), "PRAGMA max_page_count = "+pages); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert := func(tx *sql.Tx) error {
+		for _, body := range []string{"small", strings.Repeat("x", 64<<10)} {
+			if _, err := tx.ExecContext(t.Context(), "INSERT INTO notes VALUES (?)", body); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	count := func() (rows int) {
+		t.Helper()
+		if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM notes").Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	limit("4")
+	if _, err := sqlite.InTx(t.Context(), db, insert); err == nil || !strings.Contains(err.Error(), "full") {
+		t.Errorf("error = %v, want a full database", err)
+	}
+	if rows := count(); rows != 0 {
+		t.Errorf("%d rows survived the failed transaction", rows)
+	}
+	limit("1000")
+	if _, err := sqlite.InTx(t.Context(), db, insert); err != nil || count() != 2 {
+		t.Errorf("retry with space = %v with %d rows, want 2 rows", err, count())
+	}
+}
+
 func TestOpenReportsUnusablePath(t *testing.T) {
 	_, err := sqlite.Create(context.Background(), filepath.Join(t.TempDir(), "missing", "notes.db"), schema, time.Second)
 	if err == nil || !strings.Contains(err.Error(), "notes.db") {
