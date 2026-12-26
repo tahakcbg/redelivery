@@ -19,7 +19,8 @@ make check   # run everything CI runs
 | `make race` | all Go tests with the race detector |
 | `make fuzz` | trace decoding and the queue model, 10 s each |
 | `make browser` | Playwright against the compiled executable |
-| `make release` | archives for four platforms in `dist/` |
+| `make release` | builds archives for four platforms from a clean clone of `HEAD`, verifies them and writes `dist/` |
+| `scripts/smoke.sh ARCHIVE` | runs one archive and says whether it ran natively or translated |
 
 ## Code
 

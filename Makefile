@@ -57,7 +57,7 @@ bench: build
 	cd web && npx playwright install chromium-headless-shell
 	cd web && BENCH_OUTPUT=../docs/benchmarks/inspector.json npm run bench
 
-release: web
+release:
 	scripts/release.sh $(PLATFORMS)
 
 notices: web/node_modules
