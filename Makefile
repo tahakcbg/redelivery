@@ -18,7 +18,7 @@ web/node_modules: web/package.json web/package-lock.json
 demo: build
 	./bin/redelivery demo
 
-check: check-commits check-web check-notices build check-go race fuzz browser
+check: check-commits check-benchmarks check-web check-notices build check-go race fuzz browser
 
 check-commits:
 	scripts/check-commit-message-test.sh
