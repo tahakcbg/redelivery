@@ -197,14 +197,24 @@ export function eventsThrough(columns: Column[], side: SideName, step: number): 
     .filter((event) => event !== null);
 }
 
-export function lastObservable(events: TraceEvent[]): TraceEvent | null {
-  return events.findLast(({ kind }) => LANE_BY_KIND[kind] !== 'receiver') ?? null;
+const atReceiver = ({ kind }: TraceEvent) => LANE_BY_KIND[kind] === 'receiver';
+
+export function observable(events: TraceEvent[]): TraceEvent[] {
+  return events.filter((event) => !atReceiver(event));
 }
 
-export function ledgerEntries(events: TraceEvent[]): number | null {
-  const observed = events.findLast(({ kind }) => LANE_BY_KIND[kind] === 'receiver');
+export function lastObservable(events: TraceEvent[]): TraceEvent | null {
+  return observable(events).at(-1) ?? null;
+}
+
+// A resumed run starts with an unknown ledger. If the job never reached the
+// receiver in that session, the final count was also the first one.
+export function ledgerEntries(seen: TraceEvent[], job: string, run: IndexedRun): number | null {
+  const observed = seen.findLast(atReceiver);
   if (observed) return observed.entries;
-  return events[0]?.kind === 'enqueued' ? 0 : null;
+  if (seen[0]?.kind === 'enqueued') return 0;
+  if (run.eventsByJob.get(job)?.some(atReceiver)) return null;
+  return run.jobs.get(job)?.entries ?? null;
 }
 
 // A lease ends when its worker settles the job, or at the latest when its time

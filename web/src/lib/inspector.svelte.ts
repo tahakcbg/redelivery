@@ -3,6 +3,7 @@ import {
   buildComparisons,
   eventsThrough,
   filterJobs,
+  ledgerEntries,
   type Comparison,
   type JobFilter,
   type SideName,
@@ -39,6 +40,14 @@ export class Inspector {
   leftEvents = $derived(eventsThrough(this.columns, 'left', this.step));
   rightEvents = $derived(
     this.comparison?.right ? eventsThrough(this.columns, 'right', this.step) : null,
+  );
+  leftEntries = $derived(
+    this.comparison ? ledgerEntries(this.leftEvents, this.job, this.comparison.left.indexed) : null,
+  );
+  rightEntries = $derived(
+    this.comparison?.right && this.rightEvents
+      ? ledgerEntries(this.rightEvents, this.job, this.comparison.right.indexed)
+      : undefined,
   );
   jobs = $derived(this.comparison ? filterJobs(this.comparison, this.query, this.filter) : []);
 

@@ -1,13 +1,7 @@
 <script lang="ts">
-  import { countEntries, EVENT_COPY, formatDuration } from '../lib/copy';
+  import { countEntries, describeStep, EVENT_COPY, formatDuration } from '../lib/copy';
   import type { Inspector } from '../lib/inspector.svelte';
-  import {
-    FAULT_TITLES,
-    ledgerEntries,
-    POLICY_TITLES,
-    type Comparison,
-    type SideName,
-  } from '../lib/model';
+  import { FAULT_TITLES, POLICY_TITLES, type Comparison, type SideName } from '../lib/model';
   import { LANE_BY_KIND, type TraceEvent } from '../lib/trace';
 
   const { inspector, comparison }: { inspector: Inspector; comparison: Comparison } = $props();
@@ -15,13 +9,24 @@
   const column = $derived(inspector.columns[inspector.step]);
   const sides = $derived(
     [
-      { name: 'A', key: 'left' as const, side: comparison.left, events: inspector.leftEvents },
-      { name: 'B', key: 'right' as const, side: comparison.right, events: inspector.rightEvents },
-    ].flatMap(({ name, key, side, events }) =>
-      side && events ? [{ name, key, title: side.title, run: side.indexed.run, events }] : [],
+      { name: 'A', key: 'left' as const, side: comparison.left, entries: inspector.leftEntries },
+      {
+        name: 'B',
+        key: 'right' as const,
+        side: comparison.right,
+        entries: inspector.rightEntries ?? null,
+      },
+    ].flatMap(({ name, key, side, entries }) =>
+      side ? [{ name, key, title: side.title, run: side.indexed.run, entries }] : [],
     ),
   );
-  const subject = $derived(column?.left ?? column?.right ?? null);
+  const hidden = $derived.by(() => {
+    const event = column?.left ?? column?.right;
+    return event ? covered(event) : false;
+  });
+  const copy = $derived(
+    column && describeStep(column, comparison.right !== null, inspector.revealed),
+  );
   const job = $derived(comparison.left.indexed.jobs.get(inspector.job));
   const isBatch = $derived(comparison.left.indexed.run.clock === 'wall');
 
@@ -45,15 +50,12 @@
   {#if isBatch && job}
     <p class="job"><code>{job.id}</code> {FAULT_TITLES[job.fault]}</p>
   {/if}
-  {#if subject && covered(subject)}
-    <h2>Hidden receiver step</h2>
-    <p>Something happened at the receiver. Reveal it to see what.</p>
-  {:else if subject}
-    <h2>{EVENT_COPY[subject.kind].title}</h2>
-    <p>{EVENT_COPY[subject.kind].meaning}</p>
+  {#if copy}
+    <h2>{copy.title}</h2>
+    {#each copy.meanings as meaning (meaning)}<p>{meaning}</p>{/each}
   {/if}
 
-  {#each sides as { name, key, title, run, events } (name)}
+  {#each sides as { name, key, title, run, entries } (name)}
     {const event = $derived(column?.[key] ?? null)}
     <h3><span>{name}</span>{title}</h3>
     <dl>
@@ -67,7 +69,7 @@
       {:else}
         <dt>Event</dt>
         <dd class="muted">
-          {subject && covered(subject) ? 'Not visible to the worker' : 'None at this step'}
+          {hidden ? 'Not visible to the worker' : 'None at this step'}
         </dd>
       {/if}
       <dt>Key</dt>
@@ -78,7 +80,6 @@
       </dd>
       <dt>Ledger</dt>
       {#if inspector.revealed}
-        {const entries = $derived(ledgerEntries(events))}
         <dd class={(entries ?? 0) > 1 ? 'wrong' : 'committed'}>
           {countEntries(entries)}{(entries ?? 0) > 1 ? ', expected 1' : ''}
         </dd>

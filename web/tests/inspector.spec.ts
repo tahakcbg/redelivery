@@ -236,6 +236,8 @@ test('a finished batch that is repeated still opens', async ({ page, serve }) =>
   await rm(directory, { recursive: true });
   await expect(statement(page)).toHaveText('This session recorded no events for this job.');
   await expect(page.getByText('cover only the last session')).toBeVisible();
+  await reveal(page);
+  await expect(page.getByText('Each ledger holds 1 entry.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
 });
 
@@ -333,4 +335,22 @@ test('a phone shows the timeline labels and scrolls to the selected step', async
   await expect(page.getByText('ack', { exact: true }).first()).toBeInViewport();
   await page.getByRole('slider', { name: 'Step' }).press('Home');
   await expect(page.getByText('queued', { exact: true }).first()).toBeInViewport();
+});
+
+test('a shared step explains both receivers', async ({ page, serve }) => {
+  await serve('inspect', demoTrace);
+  await page.getByLabel('Compare').selectOption('fault.close-after-write');
+  const detail = page.getByRole('region', { name: 'Selected step', exact: true });
+  await page.getByRole('slider', { name: 'Step' }).fill('11');
+  await expect(detail.getByRole('heading', { level: 2 })).toHaveText('Hidden receiver step');
+  await reveal(page);
+  await expect(detail.getByRole('heading', { level: 2 })).toHaveText(
+    'Entry written in A, key already recorded in B',
+  );
+  await expect(detail).toContainText('A: The receiver committed a new entry to ledger.db.');
+  await expect(detail).toContainText('B: The unique key matched an earlier entry');
+  await page.getByRole('slider', { name: 'Step' }).press('End');
+  await expect(statement(page)).toHaveText(
+    'Both jobs were acknowledged, after different responses.',
+  );
 });

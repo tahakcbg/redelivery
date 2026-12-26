@@ -1,5 +1,5 @@
-import type { Kind, TraceEvent } from './trace';
-import { lastObservable, ledgerEntries } from './model';
+import { LANE_BY_KIND, type Kind, type TraceEvent } from './trace';
+import { lastObservable, observable, type Column } from './model';
 
 interface EventCopy {
   mark: string;
@@ -44,7 +44,7 @@ export const EVENT_COPY: Record<Kind, EventCopy> = {
     mark: 'dead',
     title: 'Job dead-lettered',
     meaning:
-      'The queue will not retry. The receiver may still hold an entry from an earlier attempt.',
+      'The queue will not retry. The receiver may still hold an entry from one of the attempts.',
   },
   sent: {
     mark: 'send',
@@ -112,7 +112,7 @@ export const EVENT_COPY: Record<Kind, EventCopy> = {
 
 export function describeObservation(events: TraceEvent[]): string {
   const event = lastObservable(events);
-  if (!event) return 'nothing yet';
+  if (!event) return 'no step so far';
   switch (event.kind) {
     case 'enqueued':
       return 'a job waiting in the queue';
@@ -147,17 +147,81 @@ export function stateObservation(left: TraceEvent[], right: TraceEvent[] | null)
   const first = describeObservation(left);
   if (!right) return `The worker side shows ${first}.`;
   const second = describeObservation(right);
-  if (first === second) return `Both runs look the same from the worker side: ${first}.`;
-  return `Run A shows ${first}. Run B shows ${second}.`;
+  if (first !== second) return `Run A shows ${first}. Run B shows ${second}.`;
+  if (observedHistory(left) === observedHistory(right))
+    return `Both runs look the same from the worker side: ${first}.`;
+  const shared =
+    SHARED_STATES[lastObservable(left)?.kind ?? 'enqueued'] ?? `Both runs show ${first}`;
+  const [reply, other] = [lastReply(left), lastReply(right)];
+  const differed = reply !== null && other !== null && reply !== other;
+  return `${shared}${differed ? ', after different responses' : ''}.`;
 }
 
-export function stateLedger(left: TraceEvent[], right: TraceEvent[] | null): string {
-  const first = countEntries(ledgerEntries(left));
-  if (!right) return `The ledger holds ${first}.`;
-  const second = countEntries(ledgerEntries(right));
+const SHARED_STATES: Partial<Record<Kind, string>> = {
+  claimed: 'Both jobs are claimed',
+  released: 'Both jobs are waiting for a retry',
+  acknowledged: 'Both jobs were acknowledged',
+  ack_rejected: 'Both late results were rejected',
+  dead: 'Both jobs were dead-lettered',
+};
+
+function observedHistory(events: TraceEvent[]): string {
+  return JSON.stringify(
+    observable(events).map(({ kind, attempt, outcome, detail }) => [
+      kind,
+      attempt,
+      outcome,
+      detail,
+    ]),
+  );
+}
+
+function lastReply(events: TraceEvent[]): string | null {
+  const reply = events.findLast(({ kind }) => kind === 'responded');
+  return reply ? `${reply.outcome} ${reply.detail}` : null;
+}
+
+export function stateLedger(left: number | null, right?: number | null): string {
+  const first = countEntries(left);
+  if (right === undefined) return `The ledger holds ${first}.`;
+  const second = countEntries(right);
   if (first === second) return `Each ledger holds ${first}.`;
   return `Ledger A holds ${first}. Ledger B holds ${second}.`;
 }
+
+export interface StepCopy {
+  title: string;
+  meanings: string[];
+}
+
+// Runs share a column when they reach the same step, but one receiver can write
+// an entry where the other only recognizes the key.
+export function describeStep(
+  { left, right }: Column,
+  paired: boolean,
+  revealed: boolean,
+): StepCopy {
+  const event = left ?? right;
+  if (!event) return { title: '', meanings: [] };
+  if (!revealed && LANE_BY_KIND[event.kind] === 'receiver') {
+    return {
+      title: 'Hidden receiver step',
+      meanings: ['Something happened at the receiver. Reveal it to see what.'],
+    };
+  }
+  const first = EVENT_COPY[event.kind];
+  if (left && right && left.kind !== right.kind) {
+    const second = EVENT_COPY[right.kind];
+    return {
+      title: `${first.title} in A, ${lowerFirst(second.title)} in B`,
+      meanings: [`A: ${first.meaning}`, `B: ${second.meaning}`],
+    };
+  }
+  const only = paired && !(left && right) ? ` in ${left ? 'A' : 'B'} only` : '';
+  return { title: first.title + only, meanings: [first.meaning] };
+}
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 export function countEntries(entries: number | null): string {
   if (entries === null) return 'an unknown number of entries';

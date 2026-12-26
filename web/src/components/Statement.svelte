@@ -1,13 +1,15 @@
 <script lang="ts">
   import { stateLedger, stateObservation } from '../lib/copy';
   import type { Inspector } from '../lib/inspector.svelte';
-  import { ledgerEntries } from '../lib/model';
 
   const { inspector }: { inspector: Inspector } = $props();
   const finished = $derived(inspector.step === inspector.lastStep);
   const duplicated = $derived(
-    [inspector.leftEvents, inspector.rightEvents ?? []].some(
-      (events) => (ledgerEntries(events) ?? 0) > 1,
+    [inspector.leftEntries, inspector.rightEntries].some((entries) => (entries ?? 0) > 1),
+  );
+  const open = $derived(
+    [inspector.comparison?.left, inspector.comparison?.right].some(
+      (side) => side?.indexed.jobs.get(inspector.job)?.state === 'open',
     ),
   );
 </script>
@@ -21,11 +23,14 @@
     </h1>
     {#if inspector.revealed}
       <p class={['ledger', { duplicated }]}>
-        {stateLedger(inspector.leftEvents, inspector.rightEvents)}
-        {#if finished || duplicated}Expected: 1 entry per request.{/if}
+        {stateLedger(inspector.leftEntries, inspector.rightEntries)}
+        {#if duplicated || (finished && !open)}Expected: 1 entry per request.{/if}
       </p>
     {:else}
       <p>What the receiver stored is hidden, as it is from a real client.</p>
+    {/if}
+    {#if finished && open}
+      <p>The recording stops while this job is still open.</p>
     {/if}
   </div>
   <button

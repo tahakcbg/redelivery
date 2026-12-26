@@ -14,7 +14,7 @@ import {
   type Column,
   type Comparison,
 } from './model';
-import { formatDuration, stateLedger, stateObservation } from './copy';
+import { describeStep, formatDuration, stateLedger, stateObservation } from './copy';
 import { parseTrace, type Kind, type Run, type TraceEvent } from './trace';
 
 const demo = parseTrace(
@@ -113,7 +113,49 @@ describe('what each side knows', () => {
     expect(stateObservation(left, right)).toBe(
       'Both runs look the same from the worker side: connection closed before a response.',
     );
-    expect(stateLedger(left, right)).toBe('Ledger A holds no entry. Ledger B holds 1 entry.');
+    const { left: first, right: second } = entry;
+    expect(second).not.toBeNull();
+    if (!second) return;
+    expect(
+      stateLedger(
+        ledgerEntries(left, 'req-042', first.indexed),
+        ledgerEntries(right, 'req-042', second.indexed),
+      ),
+    ).toBe('Ledger A holds no entry. Ledger B holds 1 entry.');
+  });
+
+  it.each([
+    ['write-point.unkeyed', 'Both runs look the same from the worker side: an acknowledged job.'],
+    ['write-point.keyed', 'Both jobs were acknowledged, after different responses.'],
+    [
+      'fault.crash-before-send',
+      'Both runs look the same from the worker side: an acknowledged job.',
+    ],
+    ['fault.close-after-write', 'Both jobs were acknowledged, after different responses.'],
+    ['fault.crash-before-ack', 'Both jobs were acknowledged, after different responses.'],
+    ['fault.overlap', 'Both late results were rejected, after different responses.'],
+  ])('ends %s without claiming more than the workers saw', (id, headline) => {
+    const { left, right } = comparison(id);
+    expect(stateObservation(left.indexed.run.events, right?.indexed.run.events ?? null)).toBe(
+      headline,
+    );
+  });
+
+  it('separates a shared outcome from the attempts before it', () => {
+    const once = [event('claimed'), event('sent'), event('responded'), event('acknowledged')];
+    const twice = [
+      event('claimed'),
+      event('killed'),
+      ...once.map((step) => ({ ...step, attempt: 2 })),
+    ];
+    expect(stateObservation(once, twice)).toBe('Both jobs were acknowledged.');
+    const dead = [...twice.slice(0, -1), event('dead', 2)];
+    expect(stateObservation([event('claimed'), event('dead')], dead)).toBe(
+      'Both jobs were dead-lettered.',
+    );
+    expect(stateObservation([], once)).toBe(
+      'Run A shows no step so far. Run B shows an acknowledged job.',
+    );
   });
 
   it('never treats a receiver event as observable', () => {
@@ -121,9 +163,41 @@ describe('what each side knows', () => {
     expect(lastObservable([event('received')])).toBeNull();
   });
 
-  it('admits when a resumed trace has not seen the receiver', () => {
-    expect(ledgerEntries([event('claimed', 2)])).toBeNull();
-    expect(ledgerEntries([event('enqueued', 0)])).toBe(0);
+  it('knows the ledger of a resumed job only when the session shows it', () => {
+    const { run, jobs } = comparison('fault.none').left.indexed;
+    const [job] = run.jobs;
+    if (!job) throw new Error('no job');
+    const session = (events: TraceEvent[]) => ({
+      run,
+      jobs: new Map([...jobs, ['a', { ...job, id: 'a', entries: 2 }]]),
+      eventsByJob: new Map([['a', events]]),
+    });
+    const claimed = [event('claimed', 2)];
+    const reached = [...claimed, { ...event('received', 2), entries: 1 }];
+    expect(ledgerEntries(claimed, 'a', session(reached))).toBeNull();
+    expect(ledgerEntries(reached, 'a', session(reached))).toBe(1);
+    expect(ledgerEntries([], 'a', session([]))).toBe(2);
+    expect(ledgerEntries(claimed, 'a', session(claimed))).toBe(2);
+    expect(ledgerEntries([event('enqueued', 0)], 'a', session(reached))).toBe(0);
+    expect(stateLedger(null, null)).toBe('Each ledger holds an unknown number of entries.');
+    expect(stateLedger(null)).toBe('The ledger holds an unknown number of entries.');
+  });
+
+  it('describes both receivers when they share a step', () => {
+    const effect = { left: event('recorded'), right: event('deduplicated') };
+    expect(describeStep(effect, true, true)).toEqual({
+      title: 'Entry written in A, key already recorded in B',
+      meanings: [
+        'A: The receiver committed a new entry to ledger.db.',
+        'B: The unique key matched an earlier entry with the same payload, so nothing was added.',
+      ],
+    });
+    expect(describeStep(effect, true, false).title).toBe('Hidden receiver step');
+    const single = { left: null, right: event('recorded') };
+    expect(describeStep(single, true, true).title).toBe('Entry written in B only');
+    expect(describeStep({ left: event('sent'), right: null }, false, true).title).toBe(
+      'Request sent',
+    );
   });
 });
 
