@@ -114,20 +114,28 @@ func (w *worker) runUntilDrained(ctx context.Context) error {
 }
 
 func (w *worker) waitForWork(ctx context.Context) (open bool, err error) {
-	next, open, err := w.queue.NextAvailable(ctx)
-	if err != nil || !open {
-		return false, err
+	for waited := false; !w.draining; waited = true {
+		next, open, err := w.queue.NextAvailable(ctx)
+		if err != nil || !open {
+			return false, err
+		}
+		wait := next.Sub(w.now())
+		if wait <= 0 && waited {
+			return true, nil
+		}
+		if wait <= 0 {
+			return true, w.reap(ctx)
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(min(wait, idlePoll)):
+		}
+		if err := w.report(Report{Kind: Idle}); err != nil {
+			return false, err
+		}
 	}
-	wait := next.Sub(w.now())
-	if wait <= 0 {
-		return true, w.reap(ctx)
-	}
-	select {
-	case <-ctx.Done():
-		return false, ctx.Err()
-	case <-time.After(min(wait, idlePoll)):
-	}
-	return true, w.report(Report{Kind: Idle})
+	return true, nil
 }
 
 func (w *worker) reap(ctx context.Context) error {

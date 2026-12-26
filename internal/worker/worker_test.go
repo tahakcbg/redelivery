@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -60,6 +61,55 @@ func reports(t *testing.T, reply string, maxAttempts int, direct func(Report) Di
 		t.Fatal(err)
 	}
 	return reports, jobs[0]
+}
+
+func TestIdleWorkerDoesNotTakeTheWriteLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "queue.db")
+	q, err := queue.Create(t.Context(), path, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Enqueue(t.Context(), []queue.Job{claim.Job}, 1, time.UnixMicro(0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := q.Claim(t.Context(), "other", time.Now, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	in, directives := io.Pipe()
+	output, out := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- errors.Join(Run(t.Context(), in, out), out.Close()) }()
+	send, receive := json.NewEncoder(directives), json.NewDecoder(output)
+	if err := send.Encode(Config{Name: "w", QueuePath: path, Lease: time.Second, BusyTimeout: time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	var report Report
+	if err := receive.Decode(&report); err != nil {
+		t.Fatal(err)
+	}
+	held, err := writer.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for polls := range 3 {
+		if err := send.Encode(Directive{Drain: polls == 2}); err != nil {
+			t.Fatal(err)
+		}
+		if polls == 2 {
+			break
+		}
+		if err := receive.Decode(&report); err != nil {
+			t.Fatalf("poll %d: %v, worker ended with %v", polls+1, err, <-done)
+		}
+	}
+	if err := errors.Join(<-done, held.Rollback(), writer.Close(), q.Close()); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestResumedWorkerSettlesAtTheNewTime(t *testing.T) {
