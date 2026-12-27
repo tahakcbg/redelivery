@@ -52,6 +52,7 @@ export class Inspector {
       : undefined,
   );
   failure = $derived(failureStep(this.columns));
+  sealed = $derived(!this.revealed && (this.comparison?.spoils ?? false));
   jobs = $derived(this.comparison ? filterJobs(this.comparison, this.query, this.filter) : []);
 
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -135,6 +136,10 @@ export class Inspector {
   seek(step: number): void {
     this.pause();
     this.#moveTo(step);
+  }
+
+  title(side: SideName): string | null {
+    return this.sealed ? null : (this.comparison?.[side]?.title ?? null);
   }
 
   toggleReveal(): void {

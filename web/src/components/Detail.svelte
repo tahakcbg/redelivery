@@ -17,7 +17,7 @@
         entries: inspector.rightEntries ?? null,
       },
     ].flatMap(({ name, key, side, entries }) =>
-      side ? [{ name, key, title: side.title, run: side.indexed.run, entries }] : [],
+      side ? [{ name, key, title: inspector.title(key), run: side.indexed.run, entries }] : [],
     ),
   );
   const hidden = $derived.by(() => {
@@ -57,7 +57,9 @@
 
   {#each sides as { name, key, title, run, entries } (name)}
     {const event = $derived(column?.[key] ?? null)}
-    <h3><span>{name}</span>{title}</h3>
+    <h3>
+      {#if title}<span>{name}</span>{title}{:else}Run {name}{/if}
+    </h3>
     <dl>
       {#if event && !covered(event)}
         <dt>Event</dt>

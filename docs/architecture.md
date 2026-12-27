@@ -95,7 +95,7 @@ Scenarios freeze logical time inside an attempt and advance it exactly to the ne
 
 The Svelte application is compiled into the executable. Its server only answers `GET` and `HEAD`, has no endpoint that changes state, and rejects any `Host` other than its own loopback address. That blocks DNS rebinding. The content security policy allows only its own assets.
 
-The browser parses the trace once and indexes events by job. Selecting an event reads one job's events. Long lists render only visible rows. Only the overview is downsampled, to 240 buckets. The event log always holds every event.
+The browser parses the trace once and indexes events by job. Selecting an event reads one job's events. Long lists render only visible rows. Only the overview is downsampled, to 240 buckets. The event log lists every event of the selected job, or of the whole run under *All jobs*. While the receiver is hidden, the comparisons of two write points use neutral titles and leave receiver steps out of the log, because their number would tell the runs apart.
 
 ## Packages
 

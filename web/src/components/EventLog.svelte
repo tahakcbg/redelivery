@@ -18,11 +18,15 @@
 
   const side = $derived<SideName>(comparison.right ? choice : 'left');
   const shown = $derived(comparison[side] ?? comparison.left);
-  const events = $derived(
-    scope === 'run' && isBatch
-      ? shown.indexed.run.events
-      : (shown.indexed.eventsByJob.get(inspector.job) ?? []),
+  const steps = $derived(
+    new Map(inspector.columns.map((column, index) => [column[side]?.seq, index + 1])),
   );
+  const events = $derived.by(() => {
+    if (scope === 'run' && isBatch) return shown.indexed.run.events;
+    const recorded = shown.indexed.eventsByJob.get(inspector.job) ?? [];
+    // The number of receiver events alone would tell the runs apart.
+    return inspector.sealed ? recorded.filter((event) => !covered(event)) : recorded;
+  });
   const reached = $derived(
     inspector.columns.slice(0, inspector.step + 1).findLast((column) => column[side])?.[side]
       ?.seq ?? 0,
@@ -34,6 +38,11 @@
   const future = (event: TraceEvent) => event.seq > reached;
   const covered = (event: TraceEvent) =>
     !inspector.revealed && LANE_BY_KIND[event.kind] === 'receiver';
+
+  function optionName(name: string, of: SideName): string {
+    const title = inspector.title(of);
+    return title ? `${name}, ${title}` : name;
+  }
 
   function describe(event: TraceEvent): string {
     if (future(event)) return 'Not reached yet';
@@ -49,7 +58,10 @@
 
 <section aria-label="Event log">
   <div class="heading">
-    <h2>Recorded events <span>{events.length}</span></h2>
+    <h2>
+      {inspector.sealed ? 'Events outside the receiver' : 'Recorded events'}
+      <span>{events.length}</span>
+    </h2>
     {#if isBatch}
       <label>
         Show
@@ -63,18 +75,16 @@
       <label>
         Run
         <select bind:value={choice}>
-          <option value="left">A, {comparison.left.title}</option>
-          <option value="right">B, {comparison.right.title}</option>
+          <option value="left">{optionName('A', 'left')}</option>
+          <option value="right">{optionName('B', 'right')}</option>
         </select>
       </label>
     {/if}
   </div>
   <p class="head" aria-hidden="true">
-    <span>Seq</span><span>Time</span><span>Job</span><span>Try</span><span>Event</span><span
-      class="detail"
-    >
-      Worker and detail
-    </span>
+    <span>{inspector.sealed ? 'Step' : 'Seq'}</span><span>Time</span><span>Job</span><span>
+      Try
+    </span><span>Event</span><span class="detail"> Worker and detail </span>
   </p>
   <div class="rows">
     <VirtualRows count={events.length} rowHeight={ROW_HEIGHT} label="Events" {selected}>
@@ -89,7 +99,7 @@
               inspector.selectEvent(side, event);
             }}
           >
-            <span class="number">{event.seq}</span>
+            <span class="number">{inspector.sealed ? steps.get(event.seq) : event.seq}</span>
             <span class="number">{formatDuration(event.at_us)}</span>
             <code>{event.job}</code>
             <span class="number">{event.attempt || ''}</span>

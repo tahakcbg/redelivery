@@ -101,6 +101,7 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | The headline claims no more than the workers saw, and a shared step names both receiver results | *ends ... without claiming more than the workers saw*, *a shared step explains both receivers* |
 | The ledger of a resumed job is shown only when the trace settles it | *knows the ledger of a resumed job only when the session shows it*, *a finished batch that is repeated still opens* |
 | Future and hidden events stay hidden | *stepping hides outcomes that have not happened*, *hidden receiver steps do not leak into the page* |
+| Titles, log and details do not tell two write points apart until the receiver is revealed | *the runs cannot be told apart until the receiver is revealed* |
 | Play, pause, step, scrub and shortcuts | *playback runs to the end and stops*, *keyboard shortcuts step, play and reveal* |
 | Timeline, log and run selector | *timeline columns, log rows and the run selector select events* |
 | A new trace or comparison resets the run choice, filters, reveal and step | *opening another trace resets the run choice, filters and reveal*, *changing the comparison or job starts at its own failure* |

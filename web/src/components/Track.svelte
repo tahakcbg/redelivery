@@ -7,7 +7,7 @@
   interface Props {
     name: string;
     side: SideName;
-    title: string;
+    title: string | null;
     columns: Column[];
     step: number;
     revealed: boolean;
@@ -97,9 +97,11 @@
   const between = (from: number, to: number) => Math.max(0, x(Math.min(step, to)) - x(from));
 </script>
 
-<section aria-label="Run {name}: {title}">
+<section aria-label={title ? `Run ${name}: ${title}` : `Run ${name}`}>
   <h2>
-    <span>{name}</span>{title}{#if failure}<small>{failure}</small>{/if}
+    {#if title}<span>{name}</span>{title}{:else}Run {name}{/if}{#if failure}<small>
+        {failure}
+      </small>{/if}
   </h2>
   <div class="track">
     <div class="labels">

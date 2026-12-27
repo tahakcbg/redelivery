@@ -75,7 +75,7 @@
       <Track
         name="A"
         side="left"
-        title={comparison.left.title}
+        title={inspector.title('left')}
         columns={inspector.columns}
         step={inspector.step}
         revealed={inspector.revealed}
@@ -87,7 +87,7 @@
         <Track
           name="B"
           side="right"
-          title={comparison.right.title}
+          title={inspector.title('right')}
           columns={inspector.columns}
           step={inspector.step}
           revealed={inspector.revealed}

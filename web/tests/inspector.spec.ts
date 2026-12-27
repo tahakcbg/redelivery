@@ -33,6 +33,54 @@ test('opens on two identical client failures and reveals different ledgers', asy
   await expect(page.getByText('Ledger A holds')).toHaveCount(0);
 });
 
+test('the runs cannot be told apart until the receiver is revealed', async ({ page, serve }) => {
+  await serve('inspect', demoTrace);
+  const log = events(page);
+  const detail = page.getByRole('region', { name: 'Selected step', exact: true });
+  const slider = page.getByRole('slider', { name: 'Step' });
+  const position = (step: number) => `Step ${step} of 15`;
+  const describeRun = async (name: string, option: string) => {
+    await log.getByLabel('Run').selectOption(option);
+    return {
+      track: (
+        await page.getByRole('region', { name: `Run ${name}`, exact: true }).innerText()
+      ).replace(`Run ${name}`, ''),
+      log: await log.locator('.rows').innerText(),
+      count: await log.getByRole('heading').innerText(),
+    };
+  };
+  for (let step = 1; step <= 7; step++) {
+    await slider.fill(String(step - 1));
+    await expect(slider).toHaveAttribute('aria-valuetext', position(step));
+    expect(await describeRun('A', 'left')).toEqual(await describeRun('B', 'right'));
+    const [first, second] = (await detail.locator('dl').allInnerTexts()).map((facts) =>
+      facts.replace(/Lock wait\s+\S+ \S+/, 'Lock wait'),
+    );
+    expect(first).toBe(second);
+    await expect(detail.getByRole('heading', { level: 3 })).toHaveText(['Run A', 'Run B']);
+  }
+  expect(await page.locator('body').innerHTML()).not.toMatch(/Closed (before|after) the write/);
+
+  await reveal(page);
+  await expect(page.getByRole('region', { name: 'Run A: Closed before the write' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Run B: Closed after the write' })).toBeVisible();
+  await expect(detail.getByRole('heading', { level: 3 })).toHaveText([
+    'AClosed before the write',
+    'BClosed after the write',
+  ]);
+  await expect(log.getByLabel('Run').locator('option')).toHaveText([
+    'A, Closed before the write',
+    'B, Closed after the write',
+  ]);
+  await expect(log.getByRole('heading')).toHaveText('Recorded events 15');
+  await page.getByRole('button', { name: 'Hide receiver' }).click();
+  await expect(page.getByRole('region', { name: 'Run A', exact: true })).toBeVisible();
+
+  await page.getByLabel('Compare').selectOption('fault.close-after-write');
+  await expect(page.getByRole('region', { name: 'Run A: No key' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Run B: Stable key' })).toBeVisible();
+});
+
 test('every fault ends with the recorded number of entries', async ({ page, serve }) => {
   await serve('inspect', demoTrace);
   await reveal(page);

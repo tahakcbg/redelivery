@@ -29,6 +29,8 @@ export interface Comparison {
   label: string;
   left: Side;
   right: Side | null;
+  // The titles say what the receiver did, so they wait until it is revealed.
+  spoils: boolean;
 }
 
 export interface Column {
@@ -105,10 +107,11 @@ export function buildComparisons(document: TraceDocument): Comparison[] {
     if (!before || !after) continue;
     comparisons.push({
       id: `write-point.${policy}`,
-      group: 'Same failure, two write points',
-      label: `${POLICY_TITLES[policy]}: closed before or after write`,
+      group: 'Same failure for both workers',
+      label: `${POLICY_TITLES[policy]}: no response in either run`,
       left: { title: 'Closed before the write', indexed: before },
       right: { title: 'Closed after the write', indexed: after },
+      spoils: true,
     });
   }
   for (const fault of FAULTS) {
@@ -119,6 +122,7 @@ export function buildComparisons(document: TraceDocument): Comparison[] {
       group: 'No key and stable key',
       label: FAULT_TITLES[fault],
       ...paired,
+      spoils: false,
     });
   }
   const batches = indexed.filter(({ run }) => run.clock === 'wall');
@@ -133,6 +137,7 @@ export function buildComparisons(document: TraceDocument): Comparison[] {
       group: 'Batch',
       label: `${jobs} jobs, ${workers} workers, seed ${seed}`,
       ...batch,
+      spoils: false,
     });
   }
   return comparisons;

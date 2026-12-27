@@ -21,15 +21,15 @@ make demo
 This builds one executable, runs all scenarios and prints a local URL. In the inspector:
 
 1. Both workers report `connection closed before a response`. Nothing on the client side tells them apart.
-2. Select **Reveal receiver**. Ledger A is empty. Ledger B already holds the entry.
+2. Select **Reveal receiver**. In A the connection closed before the write, so the ledger is empty. In B it closed after the write, and the entry is already there.
 3. Press **Play**. Both workers retry. A ends with 1 entry, B with 2.
-4. Under **Compare**, choose *Connection closed after the write*. With a stable key, the same retry leaves 1 entry.
+4. Under **Compare**, choose *Connection closed after the write*. Playback starts at the failure again, so press **Play** once more and let it run to the end. Without a key the ledger holds 2 entries. With a stable key it holds 1.
 
 After the build, nothing needs Node.js or a network. The receiver and the inspector listen only on `127.0.0.1`.
 
 ## Results
 
-One request should produce one ledger entry.
+One request should produce one ledger entry. This is how many each scenario leaves:
 
 | Scenario | First attempt | No key | Stable key |
 |---|---|---:|---:|
