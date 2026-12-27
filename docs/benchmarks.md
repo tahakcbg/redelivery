@@ -179,13 +179,14 @@ One recorded batch with 54,924 events, Chromium 161.0.8219.4, headless.
 
 | Measure | Samples | p50 | p95 | Max |
 | --- | ---: | ---: | ---: | ---: |
-| Scrub to a random time, until after the next paint | 300 | 19.7 ms | 24.4 ms | 27.9 ms |
-| Open the file from memory, until rendered | 10 | 30.9 ms | not reported | 32.7 ms |
+| Sequential scrub, until after the next paint | 300 | 20.6 ms | 23.6 ms | 26.4 ms |
+| Random access, until after the next paint | 300 | 20.6 ms | 23.5 ms | 25.8 ms |
+| Open the file from memory, until rendered | 10 | 30.0 ms | not reported | 32.7 ms |
 
-The JavaScript heap measured 32.7 to 32.7 MiB after garbage collection over 10 consecutive loads.
+The JavaScript heap measured 32.8 to 32.8 MiB after garbage collection over 10 consecutive loads.
 <!-- end -->
 
-Thirty warm-up selections are discarded. The target was a selection p95 under 100 ms. The figure includes waiting for the next frame and uses input events sent from script. Headless Chromium on this machine says little about a slow laptop or a phone.
+Both selection workloads visit the same 300 evenly spaced times, from the start of the run to its end. The sequential scrub goes through them in order. Random access goes through them in a shuffled order with a fixed seed, so it jumps a third of the run on average. The sequential scrub runs first, and each workload discards 30 warm-up selections. The raw file holds the shuffled positions and every sample in order. The target was a selection p95 under 100 ms. The figure includes waiting for the next frame and uses input events sent from script. Headless Chromium on this machine says little about a slow laptop or a phone.
 
 ## Limits
 

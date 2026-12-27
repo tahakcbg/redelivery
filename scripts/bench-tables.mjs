@@ -270,11 +270,19 @@ const tables = {
   },
   inspector() {
     const {
-      selection_to_next_paint_ms: select,
+      sequential_to_next_paint_ms: sequential,
+      random_access_to_next_paint_ms: random,
       open_file_ms: open,
       heap_after_load_mib: heap,
     } = inspector;
     const ms = (value) => `${value.toFixed(1)} ms`;
+    const selection = (name, samples) => [
+      name,
+      samples.length,
+      ms(median(samples)),
+      ms(quantile(samples, 0.95)),
+      ms(Math.max(...samples)),
+    ];
     return [
       `One recorded batch with ${whole(inspector.events)} events, ${inspector.browser}.`,
       '',
@@ -282,13 +290,8 @@ const tables = {
         'lrrrr',
         ['Measure', 'Samples', 'p50', 'p95', 'Max'],
         [
-          [
-            'Scrub to a random time, until after the next paint',
-            select.length,
-            ms(median(select)),
-            ms(quantile(select, 0.95)),
-            ms(Math.max(...select)),
-          ],
+          selection('Sequential scrub, until after the next paint', sequential),
+          selection('Random access, until after the next paint', random),
           [
             'Open the file from memory, until rendered',
             open.length,
