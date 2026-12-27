@@ -83,4 +83,4 @@ Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. A batch with d
 - [Demo script](docs/demo.md): 45 seconds
 - [Contributing](CONTRIBUTING.md)
 
-No license has been chosen yet. Dependency licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Redelivery is available under the [MIT license](LICENSE). Dependency licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

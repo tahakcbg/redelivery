@@ -55,4 +55,4 @@ Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. A batch with d
 - Up to 10,000 jobs and 32 workers per batch, 20 attempts per job, and 64 MiB and 500,000 events per trace.
 - Scenario times are logical. They show lease and retry rules, not speed.
 
-Licenses of the included software are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Redelivery is available under the [MIT license](LICENSE). Licenses of the included software are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

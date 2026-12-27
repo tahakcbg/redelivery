@@ -35,13 +35,13 @@ for platform in "$@"; do
   CGO_ENABLED=0 GOOS=${platform%/*} GOARCH=${platform#*/} \
     go build -trimpath -ldflags='-s -w' -o "$directory/redelivery" ./cmd/redelivery
   cp docs/binary-release.md "$directory/README.md"
-  cp THIRD_PARTY_NOTICES.md "$directory/"
+  cp LICENSE THIRD_PARTY_NOTICES.md "$directory/"
   chmod 755 "$directory" "$directory/redelivery"
-  chmod 644 "$directory/README.md" "$directory/THIRD_PARTY_NOTICES.md"
+  chmod 644 "$directory/LICENSE" "$directory/README.md" "$directory/THIRD_PARTY_NOTICES.md"
   TZ=UTC touch -t "$committed" "$directory"/* "$directory"
   # shellcheck disable=SC2086
   (cd "$work/dist" && COPYFILE_DISABLE=1 tar --format ustar --no-recursion $set_owner -cf - \
-    "$name" "$name/README.md" "$name/THIRD_PARTY_NOTICES.md" "$name/redelivery") | gzip -n >"$directory.tar.gz"
+    "$name" "$name/LICENSE" "$name/README.md" "$name/THIRD_PARTY_NOTICES.md" "$name/redelivery") | gzip -n >"$directory.tar.gz"
   rm -r "${directory:?}"
 done
 

@@ -38,14 +38,15 @@ grep -Evq '^[0-9a-f]{64}  ' "$dist/SHA256SUMS" && fail 'SHA256SUMS has a malform
 for platform in "$@"; do
   name=redelivery-$(echo "$platform" | tr / -)
   archive=$dist/$name.tar.gz
-  printf '%s\n' "$name/" "$name/README.md" "$name/THIRD_PARTY_NOTICES.md" "$name/redelivery" >"$work/layout"
+  printf '%s\n' "$name/" "$name/LICENSE" "$name/README.md" "$name/THIRD_PARTY_NOTICES.md" "$name/redelivery" >"$work/layout"
   tar -tzf "$archive" | cmp -s "$work/layout" - || fail "$name has unexpected files"
   tar -tvzf "$archive" | awk '{ print $1 }' >"$work/modes"
-  printf '%s\n' drwxr-xr-x -rw-r--r-- -rw-r--r-- -rwxr-xr-x | cmp -s - "$work/modes" || fail "$name has unexpected modes"
+  printf '%s\n' drwxr-xr-x -rw-r--r-- -rw-r--r-- -rw-r--r-- -rwxr-xr-x | cmp -s - "$work/modes" || fail "$name has unexpected modes"
   tar -tvzf "$archive" | grep -vq root && fail "$name names the account that built it"
   tar -xzf "$archive" -C "$work"
 
   cmp -s docs/binary-release.md "$work/$name/README.md" || fail "the README in $name differs from docs/binary-release.md"
+  cmp -s LICENSE "$work/$name/LICENSE" || fail "the LICENSE in $name differs from the repository"
   cmp -s THIRD_PARTY_NOTICES.md "$work/$name/THIRD_PARTY_NOTICES.md" || fail "the THIRD_PARTY_NOTICES.md in $name differs from the repository"
   grep -Eo '\]\([^)#]+' "$work/$name/README.md" | sed 's/^](//' | grep -Ev '^https?://' | while read -r link; do
     [ -e "$work/$name/$link" ] || fail "the README of $name links to $link, which is not in the archive"
@@ -67,5 +68,5 @@ SETTINGS
   find internal/inspector/dist -type f ! -name .gitkeep | while read -r asset; do
     embeds "$binary" "$asset" || fail "$name does not embed the current $asset"
   done
-  echo "$name: archive, notices, README, assets and revision $revision verified"
+  echo "$name: archive, license, notices, README, assets and revision $revision verified"
 done

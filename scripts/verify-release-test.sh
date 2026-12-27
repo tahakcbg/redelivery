@@ -14,7 +14,7 @@ GOCACHE=$(go env GOCACHE)
 export GOPATH GOMODCACHE GOCACHE
 
 pack() {
-  (cd "$work" && COPYFILE_DISABLE=1 tar --format ustar --no-recursion -cf - "$name" "$name/README.md" "$name/THIRD_PARTY_NOTICES.md" "$name/redelivery") 2>/dev/null |
+  (cd "$work" && COPYFILE_DISABLE=1 tar --format ustar --no-recursion -cf - "$name" "$name/LICENSE" "$name/README.md" "$name/THIRD_PARTY_NOTICES.md" "$name/redelivery") 2>/dev/null |
     gzip -n >"$work/dist/$name.tar.gz"
 }
 
