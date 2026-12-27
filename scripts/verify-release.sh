@@ -63,7 +63,7 @@ GOARCH=${platform#*/}
 CGO_ENABLED=0
 -trimpath=true
 SETTINGS
-  grep -aFq "$HOME" "$binary" && fail "$name contains a path from the machine that built it"
+  grep -aFq "${HOME%/}/" "$binary" && fail "$name contains a path from the machine that built it"
   find internal/inspector/dist -type f ! -name .gitkeep | while read -r asset; do
     embeds "$binary" "$asset" || fail "$name does not embed the current $asset"
   done

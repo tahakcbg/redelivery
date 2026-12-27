@@ -8,6 +8,10 @@ name=redelivery-$(echo "$platform" | tr / -)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
+GOPATH=$(go env GOPATH)
+GOMODCACHE=$(go env GOMODCACHE)
+GOCACHE=$(go env GOCACHE)
+export GOPATH GOMODCACHE GOCACHE
 
 pack() {
   (cd "$work" && COPYFILE_DISABLE=1 tar --format ustar --no-recursion -cf - "$name" "$name/README.md" "$name/THIRD_PARTY_NOTICES.md" "$name/redelivery") 2>/dev/null |
@@ -60,5 +64,13 @@ chmod 644 "$work/$name/redelivery"
 pack
 checksum
 expect 'lost permission' 'unexpected modes'
+reset
+printf '%s/source.go' "$HOME" >>"$work/$name/redelivery"
+pack
+checksum
+expect 'path below the home directory' 'that built it'
+reset
+HOME=/root
+expect 'home directory that starts like a source file name' accepted
 
 [ "$failures" -eq 0 ]
