@@ -193,6 +193,17 @@ func TestEveryWorkspaceIsCheckedBeforeAnyRuns(t *testing.T) {
 			writeFile(t, root+"/unkeyed/workload.json",
 				`{"policy":"unkeyed","batch":{"seed":1,"jobs":4,"workers":1,"fault_rate":0,"max_attempts":3,"lease":1000000000},"preparing":true}`)
 		}, "queue.db is empty"},
+		"inconsistent preparation after a valid one": {retriedBatch, func(t *testing.T, root string) {
+			rewindToPreparing(t, root+"/keyed")
+			if err := os.Mkdir(root+"/unkeyed", 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, root+"/unkeyed/workload.json",
+				strings.Replace(readFiles(t, root+"/keyed")["workload.json"], "keyed", "unkeyed", 1))
+		}, "ledger.db holds records, but no worker has started"},
+		"inconsistent preparation after a new workspace": {retriedBatch, func(t *testing.T, root string) {
+			rewindToPreparing(t, root+"/keyed")
+		}, "ledger.db holds records, but no worker has started"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -209,6 +220,35 @@ func TestEveryWorkspaceIsCheckedBeforeAnyRuns(t *testing.T) {
 				t.Errorf("%d files before, %d after, want no change", len(before), len(after))
 			}
 		})
+	}
+}
+
+// rewindToPreparing leaves the entries of a finished run behind an empty queue.
+func rewindToPreparing(t *testing.T, directory string) {
+	t.Helper()
+	execSQL(t, directory+"/queue.db", "DELETE FROM attempts; DELETE FROM jobs")
+	manifest := strings.TrimSuffix(readFiles(t, directory)["workload.json"], "}")
+	writeFile(t, directory+"/workload.json", manifest+`,"preparing":true}`)
+}
+
+func TestEveryInterruptedPreparationIsFinished(t *testing.T) {
+	root := t.TempDir()
+	if _, err := testLab(t).RunBatches(t.Context(), retriedBatch, trace.Policies, root, ignoreProgress); err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range trace.Policies {
+		directory := filepath.Join(root, string(policy))
+		rewindToPreparing(t, directory)
+		execSQL(t, directory+"/ledger.db", "DELETE FROM entries")
+	}
+	runs, err := testLab(t).RunBatches(t.Context(), retriedBatch, trace.Policies, root, ignoreProgress)
+	if err != nil || len(runs) != len(trace.Policies) {
+		t.Fatalf("%d runs with %v, want one per policy", len(runs), err)
+	}
+	for _, run := range runs {
+		if run.Resumed || run.Summary.Done != retriedBatch.Jobs || countEvents(run, trace.Enqueued) != retriedBatch.Jobs {
+			t.Errorf("%s resumed %t with %d done, want a new complete run", run.Policy, run.Resumed, run.Summary.Done)
+		}
 	}
 }
 

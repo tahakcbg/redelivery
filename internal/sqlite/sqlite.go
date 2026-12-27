@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -33,6 +34,53 @@ func Create(ctx context.Context, path, schema string, busyTimeout time.Duration)
 // Open fails if path does not exist, so lost state is never replaced by an empty file.
 func Open(ctx context.Context, path string, busyTimeout time.Duration) (*sql.DB, error) {
 	return connect(ctx, path, "rw", busyTimeout)
+}
+
+// IsBlank reports whether path holds no records, which includes a file that is
+// missing or has no tables yet. Unlike Create, it adds nothing to it.
+func IsBlank(ctx context.Context, path string, busyTimeout time.Duration) (blank bool, err error) {
+	size, err := sizeOf(path)
+	if err != nil {
+		return false, err
+	}
+	if size == 0 {
+		// Creating a database here would delete a log that outlived the last one.
+		log := path + "-wal"
+		if size, err := sizeOf(log); err != nil || size == 0 {
+			return err == nil, err
+		}
+		return false, fmt.Errorf("%s holds changes, but %s is missing or empty", filepath.Base(log), filepath.Base(path))
+	}
+	db, err := connect(ctx, path, "rw", busyTimeout)
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	if err := Check(ctx, db); err != nil {
+		return false, fmt.Errorf("%s is damaged: %w", filepath.Base(path), err)
+	}
+	var records string
+	if err := db.QueryRowContext(ctx, `
+		SELECT coalesce(group_concat(format('SELECT 1 FROM "%w"', name), ' UNION ALL '), 'SELECT 1 WHERE false')
+		FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`).Scan(&records); err != nil {
+		return false, Classify(err)
+	}
+	var found bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS ("+records+")").Scan(&found); err != nil {
+		return false, Classify(err)
+	}
+	return !found, nil
+}
+
+func sizeOf(path string) (int64, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("inspect database: %w", err)
+	}
+	return info.Size(), nil
 }
 
 func Check(ctx context.Context, db *sql.DB) error {

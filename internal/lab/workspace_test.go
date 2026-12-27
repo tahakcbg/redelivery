@@ -194,6 +194,14 @@ func TestInterruptedPreparationIsFinished(t *testing.T) {
 			remove(t, d, "ledger.db")
 			execSQL(t, d+"/queue.db", "DELETE FROM attempts; DELETE FROM jobs")
 		},
+		"queue without all tables": func(t *testing.T, d string) {
+			remove(t, d, "ledger.db")
+			execSQL(t, d+"/queue.db", "DROP TABLE attempts; DELETE FROM jobs")
+		},
+		"empty stores": func(t *testing.T, d string) {
+			execSQL(t, d+"/queue.db", "DELETE FROM attempts; DELETE FROM jobs")
+			execSQL(t, d+"/ledger.db", "DELETE FROM entries")
+		},
 		"jobs queued": func(t *testing.T, d string) {
 			enqueued(t, d)
 			execSQL(t, d+"/ledger.db", "DELETE FROM entries")
@@ -219,6 +227,57 @@ func TestInterruptedPreparationIsFinished(t *testing.T) {
 			}
 			if got := readFiles(t, directory)["workload.json"]; got != tinyManifest {
 				t.Errorf("workload record = %s, want %s", got, tinyManifest)
+			}
+		})
+	}
+}
+
+func TestInconsistentPreparationIsRefusedUnchanged(t *testing.T) {
+	const forgetJobs = "DELETE FROM attempts; DELETE FROM jobs"
+	tests := map[string]struct {
+		rewind  func(t *testing.T, directory string)
+		message string
+	}{
+		"entries beside an empty queue": {func(t *testing.T, d string) {
+			execSQL(t, d+"/queue.db", forgetJobs)
+		}, "ledger.db holds records, but no worker has started"},
+		"entries beside a missing queue": {func(t *testing.T, d string) {
+			remove(t, d, "queue.db")
+		}, "ledger.db holds records, but no worker has started"},
+		"entries beside an untouched queue": {func(t *testing.T, d string) {
+			execSQL(t, d+"/queue.db", "DELETE FROM attempts; UPDATE jobs SET state = 'pending', attempts = 0, available_at = 0")
+		}, "ledger.db holds records, but no worker has started"},
+		"attempts without jobs": {func(t *testing.T, d string) {
+			remove(t, d, "ledger.db")
+			execSQL(t, d+"/queue.db", "DELETE FROM jobs")
+		}, "refer to rows that do not exist"},
+		"some jobs missing": {func(t *testing.T, d string) {
+			remove(t, d, "ledger.db")
+			execSQL(t, d+"/queue.db", "DELETE FROM attempts; DELETE FROM jobs WHERE position > 2; UPDATE jobs SET state = 'pending', attempts = 0, available_at = 0")
+		}, "queue holds 2 jobs, workload has 4"},
+		"ledger in place of the queue": {func(t *testing.T, d string) {
+			if err := os.Rename(filepath.Join(d, "ledger.db"), filepath.Join(d, "queue.db")); err != nil {
+				t.Fatal(err)
+			}
+		}, "no such table"},
+		"log without its queue": {func(t *testing.T, d string) {
+			remove(t, d, "queue.db", "ledger.db")
+			writeFile(t, d+"/queue.db-wal", "changes")
+		}, "queue.db-wal holds changes, but queue.db is missing or empty"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			directory := workspace(t, trace.Unkeyed)
+			runBatch(t.Context(), t, tinyBatch, directory, ignoreProgress)
+			test.rewind(t, directory)
+			writeFile(t, directory+"/workload.json", strings.TrimSuffix(tinyManifest, "}")+`,"preparing":true}`)
+			before := readFiles(t, directory)
+			_, err := tryBatch(t.Context(), testLab(t), tinyBatch, directory, ignoreProgress)
+			if err == nil || !strings.Contains(err.Error(), test.message) || !strings.Contains(err.Error(), "cannot use "+directory) {
+				t.Errorf("error = %v, want one about %s with %q", err, directory, test.message)
+			}
+			if after := readFiles(t, directory); !maps.Equal(before, after) {
+				t.Errorf("files changed: %d before, %d after", len(before), len(after))
 			}
 		})
 	}

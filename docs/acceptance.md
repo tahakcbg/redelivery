@@ -71,6 +71,7 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | A run stopped between two policies resumes | `TestInterruptionBetweenPoliciesIsResumed` |
 | If the second policy fails, the results of the first are kept | `TestFinishedPolicySurvivesAFailureOfTheNextOne`, `TestFailureOfOnePolicyKeepsTheResultsOfTheOther`, `TestFailedSaveDoesNotHideAFailedPolicy` |
 | Missing, empty, damaged or contradicting state is refused, and its records are kept | `TestDamagedWorkspacesAreRefusedUnchanged`, `TestInaccessibleStateIsRefusedAndKept` |
+| An interrupted preparation with ledger entries, attempts or missing jobs is refused before any workspace changes | `TestInconsistentPreparationIsRefusedUnchanged`, `TestEveryWorkspaceIsCheckedBeforeAnyRuns` |
 | Wrong keys, units, attempt limits, attempt histories, job states and due times are refused unchanged | `TestContradictingStoresAreRefusedUnchanged` |
 | An entry whose acknowledgement was lost is retried, and only a key prevents a second one | `TestLostAcknowledgementIsRetriedOnResume` |
 | An interrupted preparation is finished | `TestInterruptedPreparationIsFinished`, `TestEmptyWorkloadRecordStartsANewBatch` |

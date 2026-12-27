@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/tahakcbg/redelivery/internal/queue"
+	"github.com/tahakcbg/redelivery/internal/sqlite"
 	"github.com/tahakcbg/redelivery/internal/trace"
 )
 
@@ -81,6 +82,7 @@ func openWorkspaces(ctx context.Context, root string, batch Batch, policies []tr
 		take func(*workspace, context.Context) error
 	}{
 		{ready, (*workspace).load},
+		{preparing, (*workspace).survey},
 		{absent, (*workspace).create},
 		{preparing, (*workspace).populate},
 		{blank, (*workspace).reserve},
@@ -163,10 +165,14 @@ func (w *workspace) create(ctx context.Context) error {
 	if err := w.inspect(); err != nil {
 		return err
 	}
-	if w.phase == ready {
+	switch w.phase {
+	case ready:
 		return w.load(ctx)
+	case preparing:
+		return w.survey(ctx)
+	default:
+		return nil
 	}
-	return nil
 }
 
 func (w *workspace) reserve(context.Context) error {
@@ -179,21 +185,59 @@ func (w *workspace) reserve(context.Context) error {
 	return nil
 }
 
+// survey accepts only what an interrupted preparation can leave behind: no
+// jobs or all of them, none attempted, and no ledger entry.
+func (w *workspace) survey(ctx context.Context) error {
+	if err := w.surveyQueue(ctx); err != nil {
+		return w.refuse("%w", err)
+	}
+	blank, err := sqlite.IsBlank(ctx, filepath.Join(w.directory, ledgerFileName), busyTimeout)
+	if err != nil {
+		return w.refuse("%w", err)
+	}
+	if !blank {
+		return w.refuse("%s holds records, but no worker has started", ledgerFileName)
+	}
+	return nil
+}
+
+func (w *workspace) surveyQueue(ctx context.Context) (err error) {
+	path := filepath.Join(w.directory, queueFileName)
+	blank, err := sqlite.IsBlank(ctx, path, busyTimeout)
+	if err != nil || blank {
+		return err
+	}
+	stored, err := queue.Open(ctx, path, busyTimeout)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, stored.Close()) }()
+	batch := w.workload.Batch
+	if err := stored.Check(ctx, batch.MaxAttempts, batch.Lease, batchRetryDelay); err != nil {
+		return err
+	}
+	jobs, err := match(ctx, stored, batch.Workload(), nil)
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if job.Attempts > 0 {
+			return fmt.Errorf("%s ran before the workspace was ready", job.ID)
+		}
+	}
+	return nil
+}
+
 func (w *workspace) populate(ctx context.Context) error {
 	var err error
 	if w.site, err = openSite(ctx, w.directory, false); err != nil {
-		return w.refuse("%w", err)
+		return fmt.Errorf("prepare %s: %w", w.directory, err)
 	}
 	if err := w.site.enqueue(ctx, w.workload.Batch); err != nil {
-		return w.refuse("%w", err)
+		return fmt.Errorf("prepare %s: %w", w.directory, err)
 	}
 	if w.jobs, err = w.site.verify(ctx, w.workload); err != nil {
-		return w.refuse("%w", err)
-	}
-	for _, job := range w.jobs {
-		if job.Attempts > 0 {
-			return w.refuse("%s ran before the workspace was ready", job.ID)
-		}
+		return fmt.Errorf("prepare %s: %w", w.directory, err)
 	}
 	return nil
 }

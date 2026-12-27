@@ -81,7 +81,7 @@ func (s *site) audit(ctx context.Context, expected []trace.Job) ([]trace.Job, er
 	if err != nil {
 		return nil, err
 	}
-	return s.match(ctx, expected, totals)
+	return match(ctx, s.queue, expected, totals)
 }
 
 // verify also requires that both stores can belong to one run of the workload.
@@ -98,7 +98,7 @@ func (s *site) verify(ctx context.Context, workload manifest) ([]trace.Job, erro
 	if err != nil {
 		return nil, err
 	}
-	stored, err := s.match(ctx, batch.Workload(), totals)
+	stored, err := match(ctx, s.queue, batch.Workload(), totals)
 	if err != nil {
 		return nil, err
 	}
@@ -110,8 +110,8 @@ func (s *site) verify(ctx context.Context, workload manifest) ([]trace.Job, erro
 	return stored, nil
 }
 
-func (s *site) match(ctx context.Context, expected []trace.Job, totals map[string]ledger.Total) ([]trace.Job, error) {
-	statuses, err := s.queue.Jobs(ctx)
+func match(ctx context.Context, stored *queue.Queue, expected []trace.Job, totals map[string]ledger.Total) ([]trace.Job, error) {
+	statuses, err := stored.Jobs(ctx)
 	if err != nil {
 		return nil, err
 	}

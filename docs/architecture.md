@@ -64,7 +64,7 @@ Workers run in their own process group, so Ctrl-C reaches only the coordinator. 
 | State | Contents | On the next run |
 |---|---|---|
 | new | nothing, or an empty `workload.json` | is prepared |
-| preparing | `workload.json` with `"preparing": true` | is finished, unless a job already ran |
+| preparing | `workload.json` with `"preparing": true` | is checked, then finished |
 | ready | `workload.json`, `queue.db` and `ledger.db` | is checked, then resumed |
 
 The record is written to a draft, synced and renamed. It becomes ready only after every job is committed to `queue.db`. From then on, databases are opened but never created.
@@ -77,7 +77,11 @@ No worker starts until every selected policy has passed these checks:
 - Each entry in `ledger.db` belongs to a job, has its units, and has the job's key or no key, as the policy requires.
 - No job has more entries than attempts, and no acknowledged job lacks one.
 
-If a check fails, the batch stops, names the problem and repairs nothing. The checks cannot detect an edit that leaves both files consistent.
+A workspace in *preparing* may hold no jobs or all of them, but no attempt and no ledger entry, because no worker has started yet. Every existing workspace is checked before anything is written to any of them.
+
+If a check fails, the batch stops, names the problem and repairs nothing. No record changes, but opening a database after a crash lets SQLite move changes it had already committed from its log into the main file. The checks cannot detect an edit that leaves both files consistent.
+
+After the checks, each workspace is written on its own. A write error, such as a full disk, can leave one prepared and another not. Repeating the command finishes both.
 
 The two directories share no transaction. With `--policy both`, the unkeyed run finishes before the keyed one starts. An interruption between them leaves the first directory finished and the second in its *preparing* state, and repeating the command continues from there. If the second run fails, the results of the first are still printed and saved.
 
