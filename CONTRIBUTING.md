@@ -2,7 +2,7 @@
 
 ## Setup
 
-You need Go 1.27.5, Node.js 24 or later, and Make on macOS or Linux.
+You need Git, Go 1.27.5, Node.js 24 or later, and Make on macOS or Linux. Go 1.21 or later downloads 1.27.5 by itself. The Makefile and `web/package-lock.json` pin every other tool, and none is installed globally. Playwright keeps its browser in your user cache.
 
 ```sh
 make hooks   # enable the commit-msg hook in this clone
@@ -22,6 +22,15 @@ make check   # run every check except the release and commit-range checks
 | `make bench` | measures speed and regenerates the tables in `docs/benchmarks.md` |
 | `make release` | builds archives for four platforms from a clean clone of `HEAD`, verifies them and writes `dist/` |
 | `scripts/smoke.sh ARCHIVE` | runs one archive and says whether it ran natively or translated |
+
+### Inspector development
+
+Serve a trace on port 4100, then start Vite in a second terminal. Vite reloads the page on every change to `web/src` and takes the trace from the first process.
+
+```sh
+./bin/redelivery inspect examples/demo.json --port 4100
+cd web && npm run dev
+```
 
 ## Code
 
