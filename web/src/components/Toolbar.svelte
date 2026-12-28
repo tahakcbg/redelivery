@@ -87,12 +87,10 @@
 
     .compare {
       flex-basis: 100%;
+      flex-direction: column;
       order: 1;
-      justify-content: flex-start;
-    }
-
-    select {
-      flex: 1;
+      align-items: stretch;
+      gap: var(--space-1);
     }
   }
 </style>
