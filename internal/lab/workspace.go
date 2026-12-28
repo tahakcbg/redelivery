@@ -266,18 +266,16 @@ func (w *workspace) requireOwnFiles() error {
 			return fmt.Errorf("inspect data directory: %w", err)
 		case !info.Mode().IsRegular():
 			return w.refuse("%s is not a regular file", name)
-		case hardLinks(info) > 1:
+		case hasMultipleLinks(info):
 			return w.refuse("%s has another hard link", name)
 		}
 	}
 	return nil
 }
 
-func hardLinks(info os.FileInfo) uint64 {
-	if status, ok := info.Sys().(*syscall.Stat_t); ok {
-		return uint64(status.Nlink)
-	}
-	return 1
+func hasMultipleLinks(info os.FileInfo) bool {
+	status, ok := info.Sys().(*syscall.Stat_t)
+	return ok && status.Nlink > 1
 }
 
 func (w *workspace) requireDatabases() error {
