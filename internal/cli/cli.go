@@ -117,6 +117,8 @@ func printVersion(_ context.Context, _ []string, streams Streams) error {
 }
 
 func runWorker(ctx context.Context, _ []string, streams Streams) error {
+	// A worker does one thing at a time. More threads would only look for work.
+	runtime.GOMAXPROCS(1)
 	return worker.Run(ctx, streams.In, streams.Out)
 }
 
