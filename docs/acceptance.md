@@ -33,6 +33,7 @@ Go tests run with `make race`, unit tests with `make check-web` and browser test
 | Closing during a wait leaks no goroutine, file or lock | `TestClosingDuringAWaitLeaksNothing` |
 | A transaction that ran out of time says so | `TestExpiredTransactionNamesItsCause` |
 | An idle worker does not take the write lock | `TestIdleWorkerDoesNotTakeTheWriteLock` |
+| An idle worker rests until its next job is due, and wakes early for a retry, the last settled job or a drain | `TestIdleWorkerRestsUntilItsJobIsDue`, `TestIdleWorkerHearsOfChanges`, `TestDrainingEndsARest` |
 | A full disk rolls the write back, and a retry succeeds | `TestFullDatabaseRollsBackAndRecovers` |
 | State transitions match an independent model | `FuzzQueueMatchesModel` |
 | A blocked writer reports busy and later recovers | `TestSecondWriterReportsBusyThenRecovers` |

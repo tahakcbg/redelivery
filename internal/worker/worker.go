@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	idlePoll        = 25 * time.Millisecond
 	settleTimeout   = 10 * time.Second
 	Idle            = trace.Kind("idle")
 	maxMessageBytes = 4 << 10
@@ -39,6 +38,7 @@ type Report struct {
 	Outcome    string     `json:"outcome,omitempty"`
 	Detail     string     `json:"detail,omitempty"`
 	LockWaitUS int64      `json:"lock_wait_us,omitempty"`
+	WaitUS     int64      `json:"wait_us,omitempty"`
 }
 
 type Directive struct {
@@ -126,12 +126,7 @@ func (w *worker) waitForWork(ctx context.Context) (open bool, err error) {
 		if wait <= 0 {
 			return true, w.reap(ctx)
 		}
-		select {
-		case <-ctx.Done():
-			return false, ctx.Err()
-		case <-time.After(min(wait, idlePoll)):
-		}
-		if err := w.report(Report{Kind: Idle}); err != nil {
+		if err := w.report(Report{Kind: Idle, WaitUS: wait.Microseconds() + 1}); err != nil {
 			return false, err
 		}
 	}

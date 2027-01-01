@@ -21,6 +21,7 @@ const (
 	restartsPerSlot = 3
 	minLease        = 100 * time.Millisecond
 	maxLease        = time.Minute
+	maxRest         = time.Second
 )
 
 var injectable = []trace.Fault{
@@ -78,6 +79,7 @@ type pool struct {
 	recorder   *recorder
 	faults     map[string]trace.Fault
 	progress   Progress
+	changes    changes
 	settledMu  sync.Mutex
 	settled    int
 	draining   <-chan struct{}
@@ -232,6 +234,8 @@ func (p *pool) supervise(ctx context.Context, slot int) error {
 }
 
 func (p *pool) runWorker(ctx context.Context, name string) (finished bool, err error) {
+	defer p.changes.announce()
+	seen := p.changes.next()
 	process, err := startWorker(ctx, p.executable, worker.Config{
 		Name: name, QueuePath: p.site.queuePath, ReceiverURL: p.site.receiver.URL, Policy: p.policy, Lease: p.batch.Lease,
 		RetryDelay: batchRetryDelay, RequestTimeout: p.batch.requestTimeout(), BusyTimeout: busyTimeout,
@@ -248,7 +252,10 @@ func (p *pool) runWorker(ctx context.Context, name string) (finished bool, err e
 			err := process.wait()
 			return err == nil, err
 		}
-		if report.Kind != worker.Idle {
+		if report.Kind == worker.Idle {
+			p.rest(ctx, seen, time.Duration(report.WaitUS)*time.Microsecond)
+			seen = p.changes.next()
+		} else {
 			p.recorder.report(process, report)
 			p.track(report)
 		}
@@ -265,12 +272,31 @@ func (p *pool) runWorker(ctx context.Context, name string) (finished bool, err e
 	}
 }
 
+// rest holds back the reply to an idle worker until the queue is worth reading
+// again: its next job is due, or something has changed since its last reply.
+func (p *pool) rest(ctx context.Context, changed <-chan struct{}, wait time.Duration) {
+	due := time.NewTimer(min(wait, maxRest))
+	defer due.Stop()
+	select {
+	case <-due.C:
+	case <-changed:
+	case <-p.draining:
+	case <-ctx.Done():
+	}
+}
+
 func (p *pool) track(report worker.Report) {
+	if report.Kind == trace.Released {
+		p.changes.announce()
+	}
 	if report.Kind == trace.Acknowledged || report.Kind == trace.Dead {
 		p.settledMu.Lock()
 		defer p.settledMu.Unlock()
 		p.settled++
 		p.progress(p.policy, p.settled, p.batch.Jobs)
+		if p.settled == p.batch.Jobs {
+			p.changes.announce()
+		}
 	}
 }
 

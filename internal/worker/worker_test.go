@@ -92,6 +92,9 @@ func TestIdleWorkerDoesNotTakeTheWriteLock(t *testing.T) {
 	if err := receive.Decode(&report); err != nil {
 		t.Fatal(err)
 	}
+	if wait := time.Duration(report.WaitUS) * time.Microsecond; report.Kind != Idle || wait < 59*time.Minute || wait > time.Hour {
+		t.Errorf("report = %+v, want an idle one that waits out the other lease", report)
+	}
 	held, err := writer.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
