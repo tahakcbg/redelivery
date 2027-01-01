@@ -1,6 +1,6 @@
 # Architecture
 
-The queue and the ledger cannot commit together. That gap is what the lab studies, so it is a real boundary here: two files, two owners and HTTP between them.
+The queue and the ledger cannot commit together, and that gap is what this lab is for. So the boundary between them is real here: each has its own file and its own owner, and they talk over HTTP.
 
 ```mermaid
 flowchart LR
@@ -51,7 +51,7 @@ A worker reports each step on stdout and waits for a reply on stdin before it co
 - A worker's event is recorded before anything that step causes at the receiver.
 - If the coordinator dies, stdin closes and the workers exit.
 
-The cost is one pipe round trip per step, which is included in batch timings.
+Each step costs one pipe round trip, which is included in batch timings.
 
 The receiver records `replied` just before it writes the response. It records `connection_closed` just before it closes the socket.
 

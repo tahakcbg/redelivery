@@ -1,6 +1,6 @@
 # Demo script
 
-Start with `make demo` and open the printed URL in a window at least 1,100 pixels wide. The page opens at step 7 of 15 with the receiver hidden. About 45 seconds.
+Start with `make demo` and open the printed URL in a window at least 1,100 pixels wide. The page opens at step 7 of 15 with the receiver hidden. The whole demo takes about 45 seconds.
 
 | Time | Do | Say |
 |---:|---|---|

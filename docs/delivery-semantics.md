@@ -1,8 +1,8 @@
 # Delivery semantics
 
-The queue hands a job to workers until one settles it or its attempts run out. An attempt is not a delivery. A worker can die after its claim and before its request, and that attempt is still spent. If this happens on the last permitted attempt, the job is dead-lettered and the receiver may never have seen it. So the receiver gets a request at least once only if some attempt survives long enough to send one.
+The queue keeps handing a job to workers until one settles it or its attempts run out. An attempt does not have to reach the receiver. A worker can die after its claim and before its request, and that attempt is still spent. If this happens on the last permitted attempt, the job is dead-lettered and the receiver may never have seen it. At-least-once delivery therefore only holds if some attempt survives long enough to send a request.
 
-A stable key turns repeated delivery into one ledger entry, but only because this receiver cooperates.
+With a stable key, repeated deliveries leave one ledger entry, but only because this receiver cooperates.
 
 ## Failure matrix
 
@@ -14,23 +14,23 @@ A stable key turns repeated delivery into one ledger entry, but only because thi
 | after the response, before the acknowledgement | nothing, it is dead | 1 | writes a second entry | finds the first entry |
 | paused past its lease | success, but its acknowledgement is refused | 1 | writes a second entry | finds the first entry |
 
-The second and third rows give the client the same error. A timeout leaves the same doubt: the client stops waiting, and the server may still finish. No client-side check can separate these cases. The client must retry safely or ask the server.
+The second and third rows give the client the same error. After a timeout it knows just as little, because the server may still finish after the client stops waiting. No client-side check can separate these cases. The client has to make its retry safe or ask the server.
 
 ## Why this is not exactly-once execution
 
-The effect happens in one system and the acknowledgement in another. A crash can always fall between them. The system then either repeats the request and risks a second effect, or gives up and risks none.
+The effect happens in one system and the acknowledgement in another, and a crash can always fall between them. After that, either the request is repeated, with the risk of a second effect, or it is dropped, with the risk of none.
 
 Here the ledger row is the effect. The key and the row commit together, so repeating the request has no further effect. An action outside that transaction, such as sending an email or calling another API, does not get this protection. The receiver would need that service to accept a key too, or a way to look up and reconcile the outcome.
 
-A lease does not help. It decides which worker may acknowledge a job. It cannot recall a request that already reached the receiver.
+A lease does not help here. It decides which worker may acknowledge a job, but it cannot recall a request that has already reached the receiver.
 
 ## What the keyed result assumes
 
-- **The key names the request, not the attempt.** The worker sends the job ID on every attempt. A key per attempt records twice (`TestPerAttemptKeyScopeRecordsTwice`).
-- **The receiver keeps the key longer than any retry can arrive.** This ledger never deletes keys. If a key is forgotten, a late retry records again (`TestForgottenKeyRecordsTwice`).
-- **Keys are unique across every sender that shares the ledger.** Here one workload owns the ledger. In a shared service, two customers could choose the same key, so the key must be scoped to the account.
-- **A reused key carries the same payload.** A different request ID or amount returns 409 and writes nothing. The worker dead-letters that job, because a retry cannot succeed.
-- **The check and the write are atomic.** A unique constraint decides, not a read followed by an insert. Sixteen simultaneous requests with one key leave one entry (`TestSimultaneousRequestsRecordOneEntry`).
+- The key names the request, and the worker sends the same job ID on every attempt. With a new key per attempt, the receiver records twice (`TestPerAttemptKeyScopeRecordsTwice`).
+- The receiver keeps the key longer than any retry can take to arrive. This ledger never deletes keys. If it forgot one, a late retry would be recorded again (`TestForgottenKeyRecordsTwice`).
+- Keys are unique across every sender that shares the ledger. One workload owns the ledger here. In a shared service two customers could choose the same key, so you would have to scope keys to the account.
+- A reused key carries the same payload. If the request ID or amount differs, the receiver returns 409 and writes nothing. The worker dead-letters that job, because a retry cannot succeed.
+- The check and the write are atomic. The receiver relies on a unique constraint, since a read followed by an insert would leave a window for a second request. Sixteen simultaneous requests with one key leave one entry (`TestSimultaneousRequestsRecordOneEntry`).
 
 ## Retry rules
 
@@ -42,7 +42,7 @@ A lease does not help. It decides which worker may acknowledge a job. It cannot 
 | worker death | retry after the lease expires |
 | last attempt fails or its lease expires | dead-letter |
 
-A dead-lettered job says nothing about the ledger. It may have an entry, because an attempt can write and lose its response. It may have none, because no attempt reached the write. This batch allows one attempt per job and shows both:
+You cannot tell from a dead-lettered job what is in the ledger. There may be an entry, if an attempt wrote it and lost the response, or none, if no attempt got as far as the write. This batch allows one attempt per job and shows both:
 
 ```sh
 ./bin/redelivery batch --jobs 100 --fault-rate 1 --max-attempts 1 --lease 500ms

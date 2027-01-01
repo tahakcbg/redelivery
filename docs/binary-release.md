@@ -1,8 +1,8 @@
 # Redelivery
 
-Redelivery is a local failure-injection lab for background jobs. It reproduces a client that loses the response to a request the receiver may already have recorded, and shows what each side saw.
+Redelivery is a local lab for breaking background jobs on purpose. It reproduces a client that loses the response to a request the receiver may already have recorded, and shows what each side saw.
 
-This archive holds one executable. It needs no installation, no other files and no network.
+This archive holds one executable. There is nothing to install, and it runs without other files or a network.
 
 ## Start
 
@@ -47,12 +47,12 @@ xattr -d com.apple.quarantine redelivery
 
 In a batch, the first Ctrl-C lets each worker finish its current job. A second one kills the workers. Both keep the results so far. To resume, repeat the command with the same flags. If either policy's data is damaged or belongs to another workload, nothing runs and no record changes. A `--trace` file cannot replace a file that belongs to a data directory.
 
-Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. A batch with duplicated entries still exits 0, because duplicates are a result and not an error.
+Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. Duplicated entries are a result you may be looking for, so a batch that has them still exits 0.
 
 ## Limits
 
 - Everything runs on one host and records only synthetic units.
 - Up to 10,000 jobs and 32 workers per batch, 20 attempts per job, and 64 MiB and 500,000 events per trace.
-- Scenario times are logical. They show lease and retry rules, not speed.
+- Scenario times are logical. They show how leases and retries work and say nothing about speed.
 
 Redelivery is available under the [MIT license](LICENSE). Licenses of the included software are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

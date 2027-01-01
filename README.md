@@ -1,14 +1,14 @@
 # Redelivery
 
-Redelivery is a local failure-injection lab for background jobs. It shows how a worker can retry a request that the receiver has already committed, and how an idempotency key changes the outcome.
+Redelivery is a local lab for breaking background jobs on purpose. You can watch a worker retry a request that the receiver has already committed, and see how an idempotency key changes what happens next.
 
-When a connection closes before the response arrives, the client cannot tell whether the server recorded the request. A retry can turn one charge into two, and giving up can lose it. Redelivery reproduces this on one machine with a SQLite job queue, worker processes and an HTTP receiver that has its own SQLite ledger. It breaks them at a chosen point and records what each side saw.
+When a connection closes before the response arrives, the client cannot tell whether the server recorded the request. If it retries, one charge can become two. If it gives up, the charge may be lost. Redelivery reproduces this on one machine with a SQLite job queue, worker processes and an HTTP receiver that has its own SQLite ledger. It breaks them at a chosen point and records what each side saw.
 
 ![Two runs with the same client failure. One ledger holds 1 entry, the other holds 2.](docs/images/write-point.png)
 
-The inspector puts two recorded runs side by side. It first shows only what the workers could observe, then reveals what the receiver stored. Above, both workers saw the same error and both retried. That was right in A and wrote a second entry in B.
+The inspector puts two recorded runs side by side. At first it shows only what the workers could observe, and you reveal what the receiver stored when you are ready. In the picture, both workers saw the same error and both retried. Run A needed that retry. In run B it wrote a second entry.
 
-A stable key makes the retry safe in both cases, because the receiver stores the key and the entry in one transaction. This is not exactly-once execution. The queue and the ledger cannot commit together, a job can run out of attempts before any request is sent, and a key protects only what the receiver commits with it. [Delivery semantics](docs/delivery-semantics.md) covers where each guarantee ends.
+A stable key makes the retry safe in both cases, because the receiver stores the key and the entry in one transaction. That still isn't exactly-once execution. The queue and the ledger cannot commit together, a job can run out of attempts before any request is sent, and a key protects only what the receiver commits with it. [Delivery semantics](docs/delivery-semantics.md) goes through where each guarantee ends.
 
 ## Start
 
@@ -25,11 +25,11 @@ This builds one executable, runs all scenarios and prints a local URL. In the in
 3. Press **Play**. Both workers retry. A ends with 1 entry, B with 2.
 4. Under **Compare**, choose *Connection closed after the write*. Playback starts at the failure again, so press **Play** once more and let it run to the end. Without a key the ledger holds 2 entries. With a stable key it holds 1.
 
-After the build, nothing needs Node.js or a network. The receiver and the inspector listen only on `127.0.0.1`.
+Once it is built, you can run it without Node.js or a network. The receiver and the inspector listen only on `127.0.0.1`.
 
 ## Results
 
-One request should produce one ledger entry. This is how many each scenario leaves:
+Each scenario sends one request, which should produce one ledger entry. This is how many it leaves:
 
 | Scenario | First attempt | No key | Stable key |
 |---|---|---:|---:|
@@ -58,7 +58,7 @@ In a batch, the first Ctrl-C lets each worker finish its current job. A second o
 
 To resume a batch, repeat the command with the same `--data` and flags. Every selected policy is checked before any worker starts. If one is damaged, has lost a database or holds another workload, the batch stops, says why and changes no records. A `--trace` file cannot replace a file that belongs to a data directory.
 
-Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. A batch with duplicated entries still exits 0, because duplicates are a result and not an error.
+Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. Duplicated entries are a result you may be looking for, so a batch that has them still exits 0.
 
 `./bin/redelivery inspect` without a file opens an empty inspector that can load a trace or the included demo. With a trace open, the arrow keys step, Space plays, Home and End jump, and R reveals the receiver.
 
@@ -67,8 +67,8 @@ Exit codes: 0 success, 1 failure, 2 usage error, 130 interrupted. A batch with d
 ## Limits
 
 - One host. The lab does not model network partitions, clock skew between machines or power loss.
-- Scenarios use a logical clock, so their times show lease and retry rules, not speed. Batches use real time.
-- A seed fixes request sizes and fault placement. It does not fix OS scheduling. The inspector plays back a recording and does not re-run it.
+- Scenarios use a logical clock. Their times show how leases and retries work and say nothing about speed. Batches use real time.
+- A seed fixes request sizes and fault placement, but OS scheduling still varies. The inspector plays back a recording and does not re-run it.
 - The receiver only records synthetic units. Targets, commands and payloads are not configurable.
 - Caps: 10,000 jobs and 32 workers per batch, 20 attempts per job, 64 MiB and 500,000 events per trace.
 - A resumed batch records only its last session. Use a new `--trace` file to keep the earlier events.

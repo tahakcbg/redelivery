@@ -48,6 +48,6 @@ The Go reader is stricter in four ways. Everything it accepts, the browser accep
 
 Run `./bin/redelivery verify FILE` on a file you did not record.
 
-A matching summary shows that a file is consistent. It does not prove where the file came from.
+A matching summary only shows that a file is consistent. It is no proof of where the file came from.
 
 Traces contain synthetic IDs and amounts. They leave out claim tokens, file paths and port numbers.

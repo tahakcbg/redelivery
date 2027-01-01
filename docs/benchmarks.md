@@ -13,7 +13,7 @@ Go 1.27.5, SQLite 3.54.1. Recorded on 2026-12-26 with redelivery v0.0.0-20261226
 
 Other applications were running. Unless a table says otherwise, a value summarizes 18 batches of 1,000 jobs: seeds 1, 2 and 3, both key policies, three repeats. The lease is 2 seconds.
 
-Every median and percentile is a nearest-rank value, so it is always a measured sample: the one at position ⌈n × p⌉ in ascending order. The median of 18 batches is the ninth, the lower of the two middle values. A latency such as *claim to ack p95* is computed twice this way: first the p95 of the jobs in each batch, then the median of those 18 values. It is not the p95 of all jobs together.
+Every median and percentile is a nearest-rank value, so it is always a measured sample: the one at position ⌈n × p⌉ in ascending order. The median of 18 batches is the ninth, the lower of the two middle values. Be careful with a latency such as *claim to ack p95*, which is computed in two steps: first the p95 of the jobs in each batch, then the median of those 18 values. The p95 of all jobs together would be a different number.
 
 ## Throughput
 
@@ -29,12 +29,12 @@ Jobs per second, median (minimum to maximum):
 | 16 | 2,866 (181 to 2,994) | 423 (385 to 426) | 418 (416 to 421) |
 <!-- end -->
 
-The low minimums come from a few batches that took up to 7.4 seconds longer than usual. The comparison below was recorded just before, and all three of its revisions had such batches, including the one without the write gate. This points to the machine and not to the queue, but the cause was not found. The samples are kept, and the medians hardly depend on them.
+The low minimums come from a few batches that took up to 7.4 seconds longer than usual. We recorded the comparison below just before, and all three of its revisions had such batches, including the one without the write gate. That points to the machine rather than the queue, but we did not find the cause. The samples are kept, and the medians hardly depend on them.
 
 The effect of more workers depends on the faults:
 
-- **Without faults**, a second worker helps because one worker spends most of its time waiting for HTTP and for the ledger. From 2 to 8 workers, throughput is flat: the medians differ by less than repeated batches do. The extra workers wait for the single write lock of `queue.db`, which shows as latency in the next table.
-- **With faults**, the lease sets the pace. More workers finish the healthy jobs sooner, but the batch still waits for the leases of killed workers.
+- Without faults, a second worker helps because one worker spends most of its time waiting for HTTP and for the ledger. From 2 to 8 workers, throughput is flat: the medians differ by less than repeated batches do. The extra workers wait for the single write lock of `queue.db`, which shows as latency in the next table.
+- With faults, a batch takes as long as its leases. More workers finish the healthy jobs sooner, but the batch still waits for the leases of killed workers.
 
 ## Lock contention
 
@@ -72,7 +72,7 @@ Revision bfea4d9 → 88b43aa, median of 15 batches each, recorded on 2026-12-26:
 | 2,000 jobs, 32 workers, 100ms lease | 1,418 → 2,951 (+108%) | 1.50 → 4.80 ms (+221%) | 59.53 → 8.95 ms (-85%) | 0.03 → 4.34 ms | 15 → 2 |
 <!-- end -->
 
-The result is more throughput and a shorter tail, at the price of a longer median. In the older revision with up to 16 workers, at least half of the acknowledgements find the lock free, and the slowest wait through several retries. In the newer one, writers take turns. From 4 workers on, the median job waits longer and the slowest jobs wait far less.
+Throughput went up and the tail got shorter, but the median got longer. In the older revision with up to 16 workers, at least half of the acknowledgements find the lock free, and the slowest wait through several retries. In the newer one, writers take turns. From 4 workers on, the median job waits longer and the slowest jobs wait far less.
 
 [comparison.json](benchmarks/comparison.json) holds every batch. It also holds an intermediate revision, ce43da9, which already has all four changes.
 
@@ -112,7 +112,7 @@ Steps that end at the worker include a pipe round trip to the coordinator. `rece
 | Claim and acknowledge one job, two transactions | 178 µs (118 µs to 213 µs) |
 <!-- end -->
 
-Each row is the median (minimum to maximum) of nine runs of a Go benchmark. A job needs two durable transactions in `queue.db`, and SQLite runs them one at a time, whatever the number of workers. The table gives the scale of that floor. Single runs vary too much to compare its rows closely. Relaxing `synchronous` would be faster and would give up the durability this lab examines, so it stays `FULL`.
+Each row is the median (minimum to maximum) of nine runs of a Go benchmark. A job needs two durable transactions in `queue.db`, and SQLite runs them one at a time, whatever the number of workers. Use the table for the rough size of that floor. Single runs vary too much to compare its rows closely. Relaxing `synchronous` would be faster, but it would give up the durability this lab examines, so it stays `FULL`.
 
 Profile of `BenchmarkClaimAndAcknowledge`:
 
